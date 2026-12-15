@@ -7,7 +7,7 @@ first two on every push, for every board (`.github/workflows/ci.yml`).
 ## Host tests
 
 ```
-make -C test            # 4,413 checks; no board, no Pico SDK
+make -C test            # 4,441 checks; no board, no Pico SDK
 ```
 
 `test/tb_test.c` runs Toolbelt's core on a simulated NOR flash
@@ -31,7 +31,10 @@ first and counts erases per sector. The apps are real images
   sequence it does not know and any line past the right edge: every cell
   of the screen painted, the jay's colours where they belong (the 16
   colours only with `ui = basic`, no escape sequence at all with `ui =
-  plain`), the chosen row, scrolling past 10 apps, the countdown bar, arrow
+  plain`; a 16-colour fallback under every 256-colour code, with no
+  palette number that means something alone, and blink turned off after),
+  `ui = auto` deciding from the terminal's answers (or their absence), the
+  chosen row, scrolling past 10 apps, the countdown bar, arrow
   keys in their CSI and SS3 forms, digits (at once, or waiting for a second
   one), hotkeys alone against the same letters typed in a burst, Esc alone
   against Esc starting a key, pages, and how many bytes a screen takes;
@@ -40,7 +43,9 @@ first and counts erases per sector. The apps are real images
 `make -C test screen` builds `test/screen`, which prints the full-screen
 menu as a terminal gets it (`test/screen full|basic|help|info|scroll|bad`):
 `cat` its output in an 80x24 terminal to see a change without a board. CI
-keeps all six with each run (the `menu-screens` artifact).
+keeps all six with each run (the `menu-screens` artifact). `test/screen
+live` runs the menu itself in your terminal, `ui = auto` included; behind
+a pty (`socat`, see `test/screen.c`) minicom and picocom can open it.
 
 `test/mkimage` makes a flash image with a drive and files on it, as
 Toolbelt makes it: for the emulator, and for looking at a drive with mtools
@@ -71,8 +76,9 @@ size its board file lists:
   written; RESET twice holds the menu open; the app already there is not
   copied again;
 - BOOTSEL's short press and 2 s hold;
-- the full-screen menu (`ui = full`; the other scenarios use `ui = plain`):
-  the screen, Down, `i` alone and back, Enter starting the chosen app with
+- the full-screen menu (`ui = auto`, answered as xterm would; the other
+  scenarios use `ui = plain`): the questions before anything is drawn, the
+  screen, Down, `i` alone and back, Enter starting the chosen app with
   the terminal put back first. `TB_SCREEN=file` keeps what the terminal
   got.
 

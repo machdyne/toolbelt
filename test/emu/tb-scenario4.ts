@@ -1,5 +1,6 @@
-// Toolbelt in the emulator, part 4: the full-screen menu (ui = full).
-//   The screen comes up when the port opens; Down chooses the next app and
+// Toolbelt in the emulator, part 4: the full-screen menu (ui = auto).
+//   When the port opens Toolbelt asks the terminal what it is (CPR, DA2,
+//   DA1); answered as a modern terminal would, the screen comes up; Down chooses the next app and
 //   stops the countdown; `i` alone shows the information page, any key
 //   leaves it; Enter starts the chosen app with the terminal put back.
 // TB_SCREEN=file: the bytes the terminal got, before the app starts (for a
@@ -11,15 +12,19 @@ let fails = 0;
 function check(ok: boolean, what: string) { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails++; }
 
 const b = new Board();
-b.flash.set(fs.readFileSync(process.env.TB_IMAGE!));     // timeout 3, default dirtyJtag, ui = full
+b.flash.set(fs.readFileSync(process.env.TB_IMAGE!));     // timeout 3, default dirtyJtag, ui = auto
 loadUF2(TB.installer, b.flash);
 b.start();
 b.run(3000, () => b.boots >= 2);
 
-b.run(4000, () => b.connected && b.out.includes('Starting dirtyJtag in'));
+b.run(4000, () => b.connected && b.out.includes('\x1b[c'));
+check(b.out.includes('\x1b[6n\x1b[>c\x1b[c') && !b.out.includes('Apps ('), 'ui = auto: it asks the terminal first');
+b.type('\x1b[1;2R\x1b[>41;390;0c\x1b[?64;1;2;6;22c');      // xterm's answers, UTF-8
+b.run(4000, () => b.out.includes('Starting dirtyJtag in'));
 check(b.out.includes('\x1b[2J') && b.out.includes(' TOOLBELT ') && b.out.includes('Apps (2)'),
       `${TB.board}, ${TB.mb} MB: the full-screen menu`);
-check(b.out.includes('\x1b[0;48;5;16;38;5;250m') && b.out.includes('\x1b(0'), 'midnight, in 256 colours, with line drawing');
+check(b.out.includes('\x1b[0;40;37m\x1b[48;5;16;38;5;250m\x1b[25m') && b.out.includes('\xe2\x94\x8c'),
+      'midnight, in 256 colours over 16, with Unicode lines');
 check(b.out.includes('Starting dirtyJtag in'), 'the countdown');
 
 let screen = b.out;
@@ -30,8 +35,8 @@ check(b.out.includes('apps/musli.uf2') && b.out.includes('Countdown stopped'), '
 
 b.out = '';
 b.type('i');
-b.run(1500, () => b.out.includes('ui full'));
-check(b.out.includes('Information') && b.out.includes('ui full'), 'i alone: the information page');
+b.run(1500, () => b.out.includes('ui auto'));
+check(b.out.includes('Information') && b.out.includes('ui auto'), 'i alone: the information page');
 b.out = '';
 b.type('x');
 b.run(1000, () => b.out.includes('bootloader'));     // the footer: drawn last

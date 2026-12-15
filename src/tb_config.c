@@ -26,10 +26,10 @@ const char tb_config_template[] =
 	"# save an app's own flash data when another app starts, and put it back\r\n"
 	"keep-data = on\r\n"
 	"\r\n"
-	"# the menu on a terminal: full (a screen in 256 colours, arrow keys),\r\n"
-	"# basic (the same in 16 colours, for minicom and the like) or plain\r\n"
-	"# (lines of text, for scripts and the simplest terminals)\r\n"
-	"ui = full\r\n"
+	"# the menu on a terminal: auto (asks the terminal what it can do), full\r\n"
+	"# (a screen in 256 colours, arrow keys), basic (the same in 16 colours\r\n"
+	"# with ASCII lines: minicom) or plain (lines of text, for scripts)\r\n"
+	"ui = auto\r\n"
 	"\r\n"
 	"# its colours, with ui = full: midnight, dusk, feather, wing or fawn\r\n"
 	"theme = midnight\r\n"
@@ -43,7 +43,7 @@ void tb_config_defaults(struct tb_config *c) {
 	c->drive = TB_DRIVE_MENU;
 	c->button = 1;
 	c->keep_data = 1;
-	c->ui = TB_UI_FULL;
+	c->ui = TB_UI_AUTO;
 	c->theme = TB_THEME_MIDNIGHT;
 }
 
@@ -103,7 +103,8 @@ static int setting(struct tb_config *c, const char *k, const char *v) {
 	}
 	if (ieq(k, "button")) { if (!onoff(v, &b)) return 0; c->button = b; return 1; }
 	if (ieq(k, "ui")) {
-		if (ieq(v, "full")) c->ui = TB_UI_FULL;
+		if (ieq(v, "auto")) c->ui = TB_UI_AUTO;
+		else if (ieq(v, "full")) c->ui = TB_UI_FULL;
 		else if (ieq(v, "basic")) c->ui = TB_UI_BASIC;
 		else if (ieq(v, "plain")) c->ui = TB_UI_PLAIN;
 		else return 0;

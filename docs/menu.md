@@ -87,15 +87,36 @@ printf 'start musli\r' > /dev/ttyACM0
 printf 'default dirtyJtag\r' > /dev/ttyACM0
 ```
 
-## Three looks
+## Which screen: the terminal decides
 
 `ui` in `CONFIG.TXT` on the drive:
 
 | | |
 |---|---|
-| `ui = full` | the screen above, in xterm's 256 colours (the default). Most terminals have them: GNOME Terminal, Konsole, xterm, iTerm2, macOS Terminal, Windows Terminal, PuTTY. If the colours look wrong, use `basic`. |
-| `ui = basic` | the same screen in the 16 ANSI colours (`midnight` only): for minicom (which emulates a terminal of its own, with 16 colours), the Linux console, older terminals. |
-| `ui = plain` | lines of text and nothing else, as in Toolbelt 1.0: for logs, terminals without cursor movement, and scripts that read the output. |
+| `ui = auto` | (the default) Toolbelt asks the terminal when it opens the port, and draws what it can show: `full`, `basic` or `plain`. |
+| `ui = full` | the screen above: 256 colours (each over a 16-colour fallback), Unicode lines. GNOME Terminal, Konsole, xterm, iTerm2, macOS Terminal, Windows Terminal, PuTTY, tmux. |
+| `ui = basic` | the same screen in the 16 ANSI colours, with ASCII lines (`+`, `-`, `\|`): minicom, the Linux console, older terminals. |
+| `ui = plain` | lines of text and nothing else, as in Toolbelt 1.0: logs, terminals without cursor movement, scripts that read the output. |
+
+How `auto` asks: it moves the cursor, writes one line character (`─`, in
+UTF-8) and asks where the cursor is now (CPR), then asks for the
+terminal's device attributes, the secondary (DA2) and then the primary
+(DA1). The answers come back in a few milliseconds and are not shown:
+
+- an answer to DA2 (every modern terminal emulator gives one): `full`,
+  with Unicode lines if the line character took one column, else the DEC
+  line-drawing set (a terminal not set to UTF-8, such as PuTTY set to
+  Latin-1);
+- DA1 but not DA2 (minicom, the Linux console): `basic`. minicom loses
+  both kinds of line character (DEC's set, and UTF-8 characters its reads
+  cut in two) and reads 256-colour codes as blinking text;
+- no answer in 0.5 s (a script, `cat`, a log): `plain`, until an answer
+  comes.
+
+Colour itself cannot be asked for, so `full` sends each colour twice: the
+16-colour code, then the 256-colour one, then "blink off". A terminal with
+256 colours shows the second; one without them keeps the first and turns
+off the blink that `5` in `38;5;N` gave it.
 
 ```
 Toolbelt 1.1 on Raspberry Pi Pico    4 MB flash, 2203 KB free on the drive
@@ -108,7 +129,8 @@ starting MicroPython in 6 s  (any key stops; h: help)
 (`ui = plain`: digits, then Enter, start an app; `h` lists the commands.)
 
 minicom keeps the bottom row for its status line, which hides the menu's
-keys: give it a window of 25 rows or more.
+keys: give it a window of 25 rows or more, or turn the status line off
+(Ctrl-A O, "Screen and keyboard").
 
 ## The colours
 
@@ -153,14 +175,17 @@ port (if it has one) again.
 the drive in; actions out (start, default, rescan, info, bootloader). It
 has no hardware in it, so the host tests drive it directly.
 `src/tb_menu_vt.c` draws the screen: it only redraws the parts that
-changed (a countdown step is about 200 bytes; the whole screen about 5 KB).
-`test/vt.h` is a small VT100 the tests draw on, and `make -C test screen`
-builds `test/screen`, which prints a screen to look at in a terminal.
+changed (a countdown step is a few hundred bytes; the whole screen about
+8 KB). `test/vt.h` is a small VT100 the tests draw on, and `make -C test
+screen` builds `test/screen`, which prints a screen to look at, or with
+`test/screen live` runs the menu in your terminal, as the board would
+(`socat` can put it behind a pty for minicom: see `test/screen.c`).
 
 The only sequences it sends: cursor position (`CSI row;col H`), erase the
 screen (`CSI 2 J`) and the rest of a line (`CSI K`), colours and bold
-(`CSI ... m`), the DEC line-drawing set (`ESC ( 0`, `ESC ( B`) and the
-cursor shown or hidden (`CSI ? 25 h`, `l`). The keys it reads: the arrows,
+(`CSI ... m`), lines (Unicode in UTF-8, the DEC line-drawing set `ESC ( 0`
+... `ESC ( B`, or ASCII), the cursor shown or hidden (`CSI ? 25 h`, `l`),
+and with `ui = auto`, its questions (`CSI 6 n`, `CSI > c`, `CSI c`). The keys it reads: the arrows,
 Home and End in their CSI and SS3 forms (`ESC [ A`, `ESC O A`), PgUp and
 PgDn (`ESC [ 5 ~`, `ESC [ 6 ~`), and the VT220 forms of Home and End
 (`ESC [ 1 ~`, `ESC [ 4 ~`).

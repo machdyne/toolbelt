@@ -457,7 +457,27 @@ static void test_menu(void) {
 
 static struct vt vt;
 static size_t vt_bytes;
-static void vt_out(void *ctx, const char *s) { (void)ctx; vt_bytes += strlen(s); vt_feed(&vt, s); }
+static char vt_raw[16384];
+static void vt_out(void *ctx, const char *s) {
+	(void)ctx;
+	size_t n = strlen(vt_raw);
+	if (n + strlen(s) < sizeof vt_raw) strcat(vt_raw, s);
+	vt_bytes += strlen(s);
+	vt_feed(&vt, s);
+}
+
+/* a terminal without 256 colours (minicom) reads "48;5;N" as 48, 5 (blink),
+ * N: so every N must mean nothing alone, and blink must be turned off after */
+static int safe_256(const char *raw) {
+	int ext = 0, off = 0;
+	for (const char *p = raw; (p = strstr(p, "8;5;")); p += 4) {
+		int n = atoi(p + 4);
+		if ((n >= 1 && n <= 9) || n == 21 || n == 22 || (n >= 30 && n <= 49) || (n >= 90 && n <= 107)) return 0;
+	}
+	for (const char *p = raw; (p = strstr(p, "\033[48;5;")); p++) ext++;
+	for (const char *p = raw; (p = strstr(p, "m\033[25m")); p++) off++;
+	return ext > 0 && ext == off;
+}
 
 static int row_has(int r, const char *s) { return strstr(vt_row(&vt, r), s) != 0; }
 
@@ -495,31 +515,31 @@ static void test_vt(void) {
 
 	/* the screen: every cell painted, nothing past an edge, the jay's colours */
 	vt_menu(&m, apps, 4, 1, 0, TB_UI_FULL);
-	CHECK(vt.bad == 0 && vt.used256);
+	CHECK(vt.bad == 0 && vt.used256 && vt.used_utf8);
 	CHECKF(vt_unpainted(&vt) == 0, "%d cells", vt_unpainted(&vt));
 	CHECK(row_has(1, "TOOLBELT") && row_has(1, "Raspberry Pi Pico") && row_has(1, "2861 KB free"));
 	CHECK(vt_at(&vt, 1, 1)->bg == 181 && vt_at(&vt, 1, 3)->bg == 26);        /* fawn bar, blue tag */
-	CHECK(vt_at(&vt, 2, 1)->acs && vt_at(&vt, 2, 1)->ch == 'q' && vt_at(&vt, 2, 80)->ch == 'q');
-	CHECK(vt_at(&vt, 2, 40)->fg == 33 && vt_count_bg(&vt, 2, 16) == 80);      /* a blue rule */
+	CHECK(vt_at(&vt, 2, 3)->acs && vt_at(&vt, 2, 3)->ch == 'q' && vt_at(&vt, 2, 78)->ch == 'q');
+	CHECK(vt_at(&vt, 2, 40)->fg == 27 && vt_count_bg(&vt, 2, 16) == 80);      /* a blue rule */
 	CHECK(vt_at(&vt, 3, 40)->bg == 16);                                        /* midnight: black */
 	CHECK(row_has(4, "Apps (4)") && vt_at(&vt, 4, 3)->acs && vt_at(&vt, 4, 3)->ch == 'l');
 	CHECK(row_has(5, "DirtyJTAG") && row_has(6, "* 2  MicroPython") && row_has(6, "micropython.uf2"));
-	CHECK(vt_count_bg(&vt, 6, 33) == 74 && vt_at(&vt, 6, 10)->fg == 231);    /* the chosen app */
-	CHECK(vt_count_bg(&vt, 5, 33) == 0 && vt_at(&vt, 5, 3)->fg == 33);
+	CHECK(vt_count_bg(&vt, 6, 27) == 74 && vt_at(&vt, 6, 10)->fg == 231);    /* the chosen app */
+	CHECK(vt_count_bg(&vt, 5, 27) == 0 && vt_at(&vt, 5, 3)->fg == 27);
 	CHECK(row_has(7, "werkzeug.uf2") && row_has(7, "without Toolbelt") && vt_at(&vt, 7, 10)->fg == 240);
 	CHECK(row_has(16, "apps/micropython.uf2") && row_has(16, "(the default)"));
 	CHECK(row_has(17, "MicroPython") && row_has(17, "v1.24.1") && row_has(18, "machdyne_werkzeug"));
 	CHECK(row_has(19, "0x0A0000, 384 KB"));
-	CHECK(row_has(21, "Starting MicroPython in 8 s") && vt_count_bg(&vt, 21, 39) == 30);
+	CHECK(row_has(21, "Starting MicroPython in 8 s") && vt_count_bg(&vt, 21, 75) == 30);
 	CHECK(row_has(24, "Enter") && row_has(24, "default") && vt_at(&vt, 24, 80)->bg == 181);
 	CHECK(vt.cursor && vt.row == 22 && vt.col == 5);
 
 	/* the countdown */
 	CHECK(tb_menu_tick(&m, 3000) == TB_ACT_NONE && row_has(21, "in 5 s"));
-	CHECK(vt_count_bg(&vt, 21, 39) == 19);                     /* 5 of 8 s: 19 of 30 cells */
+	CHECK(vt_count_bg(&vt, 21, 75) == 19);                     /* 5 of 8 s: 19 of 30 cells */
 	/* Down: the next app, the countdown stopped; it cannot run: Enter says why */
 	CHECK(vkeys(&m, "\033[B", 0) == TB_ACT_NONE && m.held && m.shown == 2);
-	CHECK(vt_count_bg(&vt, 7, 33) == 74 && vt_count_bg(&vt, 6, 33) == 0);
+	CHECK(vt_count_bg(&vt, 7, 27) == 74 && vt_count_bg(&vt, 6, 27) == 0);
 	CHECK(row_has(21, "Countdown stopped") && row_has(16, "apps/werkzeug.uf2") && row_has(17, "Cannot run"));
 	CHECK(tb_menu_tick(&m, 60000) == TB_ACT_NONE);
 	CHECK(vkeys(&m, "\r", 0) == TB_ACT_NONE && row_has(22, "without Toolbelt"));
@@ -592,7 +612,7 @@ static void test_vt(void) {
 	CHECK(tb_menu_key(&m, '2') == TB_ACT_START && m.index == 11);
 	CHECK(vkeys(&m, "1\r", 0) == TB_ACT_START && m.index == 0);
 	CHECK(vkeys(&m, "\033[F", 0) == TB_ACT_NONE && m.shown == 11 && m.top == 2);
-	CHECK(row_has(5, "  3  ") && row_has(14, "App 12") && vt_count_bg(&vt, 14, 33) == 74);
+	CHECK(row_has(5, "  3  ") && row_has(14, "App 12") && vt_count_bg(&vt, 14, 27) == 74);
 	CHECK(row_has(15, "2 more above"));
 	CHECK(vkeys(&m, "\033[5~\033[A", 0) == TB_ACT_NONE && m.shown == 0 && m.top == 0 && row_has(15, "2 more below"));
 	CHECK(vt.bad == 0 && vt_unpainted(&vt) == 0);
@@ -600,7 +620,7 @@ static void test_vt(void) {
 	/* the button: the next app, the countdown running again */
 	vt_menu(&m, apps, 4, 1, 1, TB_UI_FULL);
 	CHECK(tb_menu_button(&m, 0) == TB_ACT_NONE && m.shown == 3 && !m.held);
-	CHECK(vt_count_bg(&vt, 8, 33) == 74 && row_has(21, "Starting dev_musli in 8 s"));
+	CHECK(vt_count_bg(&vt, 8, 27) == 74 && row_has(21, "Starting dev_musli in 8 s"));
 	tb_menu_drive_write(&m);
 	CHECK(m.held && row_has(22, "The drive was written") && row_has(21, "Countdown stopped"));
 	vkeys(&m, "?", 200);
@@ -618,21 +638,56 @@ static void test_vt(void) {
 	vkeys(&m, "x", 0);
 	CHECK(vt.bad == 0 && !vt.used256 && vt_unpainted(&vt) == 0);
 	CHECK(vt_at(&vt, 3, 40)->bg == 0 && vt_count_bg(&vt, 7, 4) == 74 && vt_at(&vt, 1, 1)->bg == 7);
+	CHECK(!vt.used_utf8 && vt_at(&vt, 4, 3)->ch == '+' && vt_at(&vt, 5, 3)->ch == '|');   /* ASCII lines */
 	/* leaving: the terminal's own colours, the cursor back */
 	tb_menu_leave(&m);
 	CHECK(vt.fg == -1 && vt.bg == -1 && !vt.acs && vt.cursor && vt.row == 0 && vt.col == 0);
 
 	/* the other themes: the same screen, their own colours */
-	static const int body[TB_THEME_N] = { 16, 234, 235, 17, 181 }, sel[TB_THEME_N] = { 33, 26, 26, 181, 26 };
+	static const int body[TB_THEME_N] = { 16, 234, 235, 17, 181 }, sel[TB_THEME_N] = { 27, 26, 26, 181, 26 };
 	for (int t = 0; t < TB_THEME_N; t++) {
 		vt_theme = t;
+		vt_raw[0] = 0;
 		vt_menu(&m, apps, 4, 1, 0, TB_UI_FULL);
+		CHECKF(safe_256(vt_raw), "theme %s: 256 colours safe without them", tb_menu_themes[t]);
 		vkeys(&m, "?", 200);
 		vkeys(&m, "x", 0);
 		CHECKF(vt.bad == 0 && vt_unpainted(&vt) == 0 && vt_at(&vt, 3, 40)->bg == body[t] &&
 		       vt_count_bg(&vt, 6, sel[t]) == 74 && row_has(6, "MicroPython"), "theme %s", tb_menu_themes[t]);
 	}
 	vt_theme = TB_THEME_MIDNIGHT;
+
+	/* ui = auto: the terminal's answers decide */
+	vt_raw[0] = 0;
+	vt_menu(&m, apps, 4, 1, 1, TB_UI_AUTO);
+	CHECK(vt.asked == 3 && vt.bad == 0 && !row_has(4, "Apps"));
+	vt.used_utf8 = 0;
+	CHECK(vkeys(&m, "\033[1;2R\033[>41;390;0c", 0) == TB_ACT_NONE && m.probe == 1 && m.da2 && m.utf8);
+	CHECK(vkeys(&m, "\033[?64;1;2;6;22c", 0) == TB_ACT_NONE && !m.probe && m.ui == TB_UI_FULL);
+	CHECK(row_has(4, "Apps (4)") && vt.used256 && vt.used_utf8 && vt.bad == 0 && vt_unpainted(&vt) == 0);
+	CHECK(vkeys(&m, "\033[B", 0) == TB_ACT_NONE && m.shown == 2);      /* keys as usual */
+	/* minicom: DA1, no DA2: basic, ASCII lines */
+	vt_menu(&m, apps, 4, 1, 1, TB_UI_AUTO);
+	vt.used_utf8 = 0;
+	CHECK(vkeys(&m, "\033[1;2R\033[?1;2c", 0) == TB_ACT_NONE && m.ui == TB_UI_BASIC);
+	CHECK(row_has(4, "+- Apps (4)") && !vt.used256 && !vt.used_utf8 && vt.bad == 0);
+	/* DA2 but not UTF-8 (PuTTY set to Latin-1), and no DA1: full, DEC lines, after the wait */
+	vt_menu(&m, apps, 4, 1, 1, TB_UI_AUTO);
+	vt.used_utf8 = 0;
+	CHECK(vkeys(&m, "\033[1;4R\033[>0;136;0c", 0) == TB_ACT_NONE && m.probe == 1);
+	CHECK(tb_menu_tick(&m, TB_MENU_PROBE_MS) == TB_ACT_NONE && m.ui == TB_UI_FULL && !m.utf8);
+	CHECK(row_has(4, "lq Apps (4)") && vt_at(&vt, 4, 3)->acs && !vt.used_utf8 && vt.bad == 0);
+	/* nobody answers (a script): plain, the countdown running; an answer later: the screen */
+	vt_raw[0] = 0;
+	vt_menu(&m, apps, 4, 1, 0, TB_UI_AUTO);
+	CHECK(tb_menu_tick(&m, 200) == TB_ACT_NONE && !strstr(vt_raw, "starting"));     /* quiet while asking */
+	CHECK(tb_menu_tick(&m, TB_MENU_PROBE_MS) == TB_ACT_NONE && m.ui == TB_UI_PLAIN && m.probe == 2);
+	CHECK(strstr(vt_raw, "Toolbelt") && strstr(vt_raw, "starting MicroPython in"));
+	CHECK(vkeys(&m, "start 1\r", 0) == TB_ACT_START && m.index == 0);               /* a script's command */
+	CHECK(vkeys(&m, "\033[1;2R\033[>1;95;0c\033[?1;2c", 0) == TB_ACT_NONE && m.ui == TB_UI_FULL);
+	CHECK(row_has(4, "Apps (4)") && vt_unpainted(&vt) == 0);
+	/* a key that ends in R or c, when nothing was asked, is still a key */
+	CHECK(vkeys(&m, "\033[1;2R", 0) == TB_ACT_NONE && m.ui == TB_UI_FULL && vt.bad == 0);
 
 	/* ui = plain: no escape sequences at all */
 	vt_menu(&m, apps, 4, 1, 0, TB_UI_PLAIN);
@@ -645,10 +700,10 @@ static void test_vt(void) {
 	/* a whole screen is a few KB: it goes out over USB in a moment */
 	vt_bytes = 0;
 	vt_menu(&m, apps, 12, 0, 0, TB_UI_FULL);
-	CHECKF(vt_bytes < 6000, "%lu bytes", (unsigned long)vt_bytes);
+	CHECKF(vt_bytes < 10000, "%lu bytes", (unsigned long)vt_bytes);
 	vt_bytes = 0;
 	tb_menu_tick(&m, 1000);
-	CHECKF(vt_bytes < 400, "a countdown step: %lu bytes", (unsigned long)vt_bytes);
+	CHECKF(vt_bytes < 600, "a countdown step: %lu bytes", (unsigned long)vt_bytes);
 }
 
 /* ---- the whole: drive, apps, switching, keep-data ------------------------------- */

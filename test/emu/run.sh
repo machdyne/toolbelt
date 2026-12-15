@@ -66,7 +66,7 @@ for BOARD in $BOARDS; do
 	fi
 	# the full-screen menu, on the smallest size
 	MB=$(echo $SIZES | cut -d' ' -f1)
-	"$TB/test/mkimage" ${MB}m "$W/tf.img" "CONFIG.TXT=$(printf 'timeout = 3\r\ndefault = dirtyJtag.uf2\r\nui = full\r\n')" $APPS >/dev/null
+	"$TB/test/mkimage" ${MB}m "$W/tf.img" "CONFIG.TXT=$(printf 'timeout = 3\r\ndefault = dirtyJtag.uf2\r\nui = auto\r\n')" $APPS >/dev/null
 	FLASH_MB=$MB TB_IMAGE="$W/tf.img" npx tsx demo/tb-scenario4.ts || fail=1
 
 	# Machdyne BASIC as an app on the Werkzeug (optional; machdyne/basic

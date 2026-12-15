@@ -6,8 +6,9 @@
  * blues of its wing. Five themes (CONFIG.TXT: theme = midnight, the
  * default; dusk, feather, wing, fawn). Only what every terminal
  * since the VT100 knows, plus colour: cursor moves (CUP), erase (ED, EL),
- * attributes (SGR: xterm's 256 colours for ui = full, the 16 ANSI colours
- * for ui = basic) and the DEC line-drawing set for the boxes.
+ * attributes (SGR: xterm's 256 colours for ui = full, each after its 16
+ * colour fallback; the 16 ANSI colours for ui = basic) and lines: Unicode's
+ * box drawing (or DEC's) for ui = full, ASCII for ui = basic.
  *
  *    1  TOOLBELT  1.1 · Raspberry Pi Pico · 4 MB flash · 1530 KB free
  *    2  ───────────────────────────────────────────── (a blue rule)
@@ -46,33 +47,40 @@
 enum { C_BODY, C_BORDER, C_DIM, C_SEL, C_SELDIM, C_BAR, C_KEY, C_TAG, C_ERR, C_HEAD, C_ON, C_OFF, C_RULE, C_N };
 
 /* the themes, in xterm's 256 colours: background, then foreground. The
- * jay's colours: 181 fawn-pink, 16 black, 26/33/39 the wing's blues */
+ * jay's colours: 181 fawn-pink, 16 black, 27/26/75 the wing's blues.
+ *
+ * Each is sent after its 16-colour fallback (pal_dark, pal_light), in a
+ * sequence of its own, then blink off: a terminal without 256 colours
+ * (minicom) ignores the 38 and 48 but reads the 5 in "38;5;N" as blink,
+ * and every N as an attribute of its own. So no N here is one that means
+ * something alone: none of 1-9 (bold ... crossed out), 21, 22 (bold off),
+ * 30-49 (colours), 90-107 (bright colours). */
 #define P(bg, fg) "48;5;" #bg ";38;5;" #fg
 static const char *const themes[TB_THEME_N][C_N] = {
 	[TB_THEME_MIDNIGHT] = {         /* black; blue lines; fawn bars */
-		P(16, 250), P(16, 33), P(16, 240), P(33, 231) ";1", P(33, 153), P(181, 16),
-		P(181, 26) ";1", P(26, 231) ";1", P(16, 203) ";1", P(16, 181) ";1", P(39, 16),
-		P(236, 250), P(16, 33) },
+		P(16, 250), P(16, 27), P(16, 240), P(27, 231) ";1", P(27, 153), P(181, 16),
+		P(181, 26) ";1", P(26, 231) ";1", P(16, 203) ";1", P(16, 181) ";1", P(75, 16),
+		P(236, 250), P(16, 27) },
 	[TB_THEME_DUSK] = {             /* near black, fawn text, brown lines; black bars */
-		P(234, 181), P(234, 95), P(234, 241), P(26, 231) ";1", P(26, 146), P(16, 181),
-		P(16, 39) ";1", P(26, 231) ";1", P(234, 203) ";1", P(234, 223) ";1", P(26, 231),
-		P(238, 181), P(234, 33) },
+		P(234, 181), P(234, 131), P(234, 241), P(26, 231) ";1", P(26, 146), P(16, 181),
+		P(16, 75) ";1", P(26, 231) ";1", P(234, 203) ";1", P(234, 223) ";1", P(26, 231),
+		P(238, 181), P(234, 27) },
 	[TB_THEME_FEATHER] = {          /* dark grey, brown lines; fawn bars */
 		P(235, 252), P(235, 138), P(235, 243), P(26, 231) ";1", P(26, 146), P(181, 235),
-		P(181, 26) ";1", P(26, 231) ";1", P(235, 203) ";1", P(235, 181) ";1", P(33, 231),
-		P(237, 252), P(235, 33) },
+		P(181, 26) ";1", P(26, 231) ";1", P(235, 203) ";1", P(235, 181) ";1", P(27, 231),
+		P(237, 252), P(235, 27) },
 	[TB_THEME_WING] = {             /* the wing's deep blue; a fawn bar on the chosen app */
-		P(17, 189), P(17, 26), P(17, 61), P(181, 16) ";1", P(181, 95), P(16, 181),
+		P(17, 189), P(17, 26), P(17, 61), P(181, 16) ";1", P(181, 131), P(16, 181),
 		P(16, 117) ";1", P(181, 16) ";1", P(17, 210) ";1", P(17, 223) ";1", P(181, 16),
-		P(18, 189), P(17, 33) },
+		P(18, 189), P(17, 27) },
 	[TB_THEME_FAWN] = {             /* light: the jay's fawn; black bars */
-		P(181, 235), P(181, 95), P(181, 95), P(26, 231) ";1", P(26, 189), P(16, 181),
-		P(16, 39) ";1", P(26, 231) ";1", P(181, 124) ";1", P(181, 235) ";1", P(26, 231),
+		P(181, 235), P(181, 131), P(181, 131), P(26, 231) ";1", P(26, 189), P(16, 181),
+		P(16, 75) ";1", P(26, 231) ";1", P(181, 124) ";1", P(181, 235) ";1", P(26, 231),
 		P(138, 235), P(181, 26) },
 };
 
-/* ui = basic: midnight in the 16 ANSI colours (minicom, the Linux console, ...) */
-static const char *const pal_basic[C_N] = {
+/* the 16 ANSI colours: ui = basic, and the fallbacks above */
+static const char *const pal_dark[C_N] = {
 	[C_BODY]   = "40;37",
 	[C_BORDER] = "40;34",
 	[C_DIM]    = "40;90",
@@ -86,6 +94,21 @@ static const char *const pal_basic[C_N] = {
 	[C_ON]     = "46;30",
 	[C_OFF]    = "44;37",
 	[C_RULE]   = "40;34",
+};
+static const char *const pal_light[C_N] = {
+	[C_BODY]   = "47;30",
+	[C_BORDER] = "47;30",
+	[C_DIM]    = "47;90",
+	[C_SEL]    = "44;97;1",
+	[C_SELDIM] = "44;37",
+	[C_BAR]    = "40;37",
+	[C_KEY]    = "40;96;1",
+	[C_TAG]    = "44;97;1",
+	[C_ERR]    = "47;31;1",
+	[C_HEAD]   = "47;30;1",
+	[C_ON]     = "44;97",
+	[C_OFF]    = "40;37",
+	[C_RULE]   = "47;34",
 };
 
 const char *const tb_menu_themes[TB_THEME_N] = {
@@ -112,9 +135,15 @@ static void put(struct tb_menu *m, const char *s) { putn(m, s, (int)strlen(s)); 
 static void sgr(struct tb_menu *m, int role) {
 	if (role == m->role) return;
 	m->role = role;
+	int t = m->theme < TB_THEME_N ? m->theme : 0;
 	put(m, "\033[0;");
-	put(m, m->ui == TB_UI_BASIC ? pal_basic[role] : themes[m->theme < TB_THEME_N ? m->theme : 0][role]);
+	put(m, (m->ui == TB_UI_FULL && t == TB_THEME_FAWN ? pal_light : pal_dark)[role]);
 	put(m, "m");
+	if (m->ui == TB_UI_FULL) {
+		put(m, "\033[");
+		put(m, themes[t][role]);
+		put(m, "m\033[25m");
+	}
 }
 
 static void at(struct tb_menu *m, int row, int col) {
@@ -125,11 +154,27 @@ static void at(struct tb_menu *m, int row, int col) {
 
 static void spaces(struct tb_menu *m, int n) { while (n-- > 0) put(m, " "); }
 
-/* DEC line drawing: l k m j corners, q horizontal, x vertical, ~ a dot */
+/* lines, named by their DEC line-drawing letters: l k m j corners, q
+ * horizontal, x vertical, ~ a dot. ui = full: Unicode's box drawing, in
+ * UTF-8, or DEC's own set (ESC ( 0) where the terminal is not UTF-8;
+ * ui = basic: ASCII (minicom loses both: DEC's set, and UTF-8 characters
+ * that its reads cut in two) */
 static void line_chars(struct tb_menu *m, char c, int n) {
-	put(m, "\033(0");
-	while (n-- > 0) putn(m, &c, 1);
-	put(m, "\033(B");
+	static const char dec[] = "lkmjqx~";
+	static const char *const utf8[] = { "\u250C", "\u2510", "\u2514", "\u2518", "\u2500", "\u2502", "\u00B7" };
+	static const char ascii[] = "++++-||";
+	const char *p = strchr(dec, c);
+	int i = p ? (int)(p - dec) : 4;
+	if (m->ui == TB_UI_FULL && !m->utf8) {     /* a terminal that is not UTF-8: DEC's */
+		put(m, "\033(0");
+		while (n-- > 0) putn(m, &dec[i], 1);
+		put(m, "\033(B");
+		return;
+	}
+	while (n-- > 0) {
+		if (m->ui == TB_UI_FULL) put(m, utf8[i]);
+		else putn(m, &ascii[i], 1);
+	}
 }
 
 /* text in exactly w columns: cut or padded; anything but printable ASCII as ? */
@@ -212,7 +257,11 @@ static void draw_title(struct tb_menu *m) {
 	}
 	spaces(m, COLS - col + 1);
 	at(m, 2, 1);
-	sgr(m, C_RULE); line_chars(m, 'q', COLS);
+	/* (as wide as the boxes: minicom loses some of a full-width run of
+	 * UTF-8 line characters) */
+	sgr(m, C_BODY); spaces(m, 2);
+	sgr(m, C_RULE); line_chars(m, 'q', COLS - 4);
+	sgr(m, C_BODY); spaces(m, 2);
 	at(m, 3, 1);
 	sgr(m, C_BODY); spaces(m, COLS);
 }

@@ -6,7 +6,7 @@
  *   drive = menu           # menu | always | off
  *   button = on
  *   keep-data = on
- *   ui = full              # full | basic | plain: the menu on a terminal
+ *   ui = auto              # auto | full | basic | plain: the menu on a terminal
  *   theme = midnight       # midnight | dusk | feather | wing | fawn (ui = full)
  *   data.someapp.uf2 = 0x0C0000 256K   # an app's data area, if its image does not say
  *

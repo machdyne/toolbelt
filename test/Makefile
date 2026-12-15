@@ -31,4 +31,4 @@ mkimage: mkimage.c simflash.h $(CORE) fatfs.o
 
 # the full-screen menu, as a terminal gets it (test/screen.c)
 screen: screen.c ../src/tb_menu.c ../src/tb_menu_vt.c ../src/tb_menu.h
-	$(CC) $(CFLAGS) -o $@ screen.c ../src/tb_menu.c ../src/tb_menu_vt.c
+	$(CC) $(CFLAGS) -std=gnu99 -o $@ screen.c ../src/tb_menu.c ../src/tb_menu_vt.c

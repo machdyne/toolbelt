@@ -4,13 +4,26 @@
  *
  *   make -C test screen && test/screen [full|basic|help|info|scroll|bad] [THEME] > s.txt
  *   cat s.txt          in an 80x24 terminal
+ *
+ * or to try it: test/screen live [auto|full|basic|plain] [THEME] (below)
  */
 
+#define _DEFAULT_SOURCE
 #include <stdio.h>
 #include <string.h>
+#include <poll.h>
+#include <termios.h>
+#include <time.h>
+#include <unistd.h>
 #include "tb_menu.h"
 
-static void out(void *ctx, const char *s) { (void)ctx; fputs(s, stdout); }
+static void out(void *ctx, const char *s) { (void)ctx; fputs(s, stdout); fflush(stdout); }
+
+static uint32_t ms(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
+}
 
 static const char info[] =
 	"Toolbelt 1.1 on Werkzeug\r\n\r\n"
@@ -27,6 +40,43 @@ static const char info[] =
 	"  dirtyJtag.uf2            DirtyJTAG 1.0.2, 29 KB\r\n"
 	"  musli.uf2                dev_musli , 27 KB\r\n"
 	"  basic-old.uf2            cannot run: Machdyne BASIC without Toolbelt support\r\n";
+
+/* live: the menu on stdin and stdout, as on a board's serial port (with
+ * ui = auto: it asks the terminal). Try it in a terminal: test/screen live;
+ * or behind a pty for minicom:
+ *   socat pty,raw,echo=0,link=/tmp/tb exec:"test/screen live",pty,raw,echo=0
+ *   minicom -D /tmp/tb */
+static int live(struct tb_menu *m, int ui, int theme, const char *title, const char *info) {
+	struct termios t0, t;
+	int tty = isatty(0) && tcgetattr(0, &t0) == 0;
+	if (tty) { t = t0; cfmakeraw(&t); tcsetattr(0, TCSANOW, &t); }
+	tb_menu_ui(m, ui, theme, title);
+	tb_menu_terminal(m);
+	uint32_t last = ms();
+	for (;;) {
+		struct pollfd p = { 0, POLLIN, 0 };
+		enum tb_action a = TB_ACT_NONE;
+		if (poll(&p, 1, 10) > 0) {
+			char c;
+			if (read(0, &c, 1) != 1) break;
+			a = tb_menu_key(m, c);
+		}
+		uint32_t now = ms();
+		if (a == TB_ACT_NONE) a = tb_menu_tick(m, now - last);
+		last = now;
+		if (a == TB_ACT_START || a == TB_ACT_BOOTLOADER) {
+			tb_menu_leave(m);
+			printf(a == TB_ACT_START ? "(would start %s)\r\n" : "(would start the bootloader%s)\r\n",
+			       a == TB_ACT_START ? m->apps[m->index].name : "");
+			break;
+		}
+		if (a == TB_ACT_INFO) tb_menu_page(m, "Information (also in INFO.TXT on the drive)", info);
+		if (a == TB_ACT_DEFAULT) tb_menu_message(m, "The default is set.", 0);
+		if (a == TB_ACT_RESCAN) { tb_menu_draw(m); tb_menu_message(m, "Read apps/ again: 5 apps.", 0); }
+	}
+	if (tty) tcsetattr(0, TCSANOW, &t0);
+	return 0;
+}
 
 int main(int argc, char **argv) {
 	const char *what = argc > 1 ? argv[1] : "full";
@@ -52,7 +102,17 @@ int main(int argc, char **argv) {
 	}
 	if (!strcmp(what, "scroll")) n = 14;
 	struct tb_menu m;
-	tb_menu_init(&m, apps, n, 1, 8000, 0, "", out, 0);
+	tb_menu_init(&m, apps, n, 1, 8000, 0, "Toolbelt 1.1 on Werkzeug    4 MB flash, 2168 KB free on the drive", out, 0);
+	if (!strcmp(what, "live")) {
+		int ui = TB_UI_AUTO, theme = TB_THEME_MIDNIGHT;
+		static const char *const uis[] = { "plain", "full", "basic", "auto" };
+		for (int i = 2; i < argc; i++) {
+			for (int u = 0; u < 4; u++) if (!strcmp(argv[i], uis[u])) ui = u;
+			for (int t = 0; t < TB_THEME_N; t++) if (!strcmp(argv[i], tb_menu_themes[t])) theme = t;
+		}
+		m.held = 0;
+		return live(&m, ui, theme, "1.1\tWerkzeug\t4 MB flash\t2168 KB free", info);
+	}
 	int theme = TB_THEME_MIDNIGHT;
 	for (int t = 0; argc > 2 && t < TB_THEME_N; t++) if (!strcmp(argv[2], tb_menu_themes[t])) theme = t;
 	tb_menu_ui(&m, !strcmp(what, "basic") ? TB_UI_BASIC : TB_UI_FULL, theme,

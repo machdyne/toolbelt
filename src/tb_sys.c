@@ -406,7 +406,7 @@ void tb_sys_title(struct tb_sys *s, char *out, uint32_t max) {
 
 void tb_sys_info(struct tb_sys *s, char *out, uint32_t max) {
 	static const char *drive[] = { "menu", "always", "off" };
-	static const char *ui[] = { "plain", "full", "basic" };
+	static const char *ui[] = { "plain", "full", "basic", "auto" };
 	size_t n = 0;
 #define ADD(...) do { if (n < max) n += snprintf(out + n, max - n, __VA_ARGS__); } while (0)
 	ADD("Toolbelt %s on %s\r\n\r\n", TB_VERSION, TB_BOARD_NAME);

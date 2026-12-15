@@ -155,8 +155,11 @@ static void countdown_line(struct tb_menu *m) {
 static enum tb_action press(struct tb_menu *m, int k);
 static enum tb_action hotkey(struct tb_menu *m, int c);
 
+static void probe_tick(struct tb_menu *m);
+
 enum tb_action tb_menu_tick(struct tb_menu *m, uint32_t ms) {
 	m->now += ms;
+	probe_tick(m);
 	if (m->ui) {
 		enum tb_action a = TB_ACT_NONE;
 		if (m->esc == 1 && m->now - m->esc_ms >= TB_MENU_ESC_MS) {
@@ -181,13 +184,37 @@ enum tb_action tb_menu_tick(struct tb_menu *m, uint32_t ms) {
 		return TB_ACT_START;
 	}
 	m->left_ms -= ms;
-	countdown_line(m);
+	if (m->probe != 1) countdown_line(m);
 	refresh(m);
 	return TB_ACT_NONE;
 }
 
+/* ui = auto: what the terminal answered */
+static void decide(struct tb_menu *m) {
+	m->probe = 0;
+	m->ui = m->da2 ? TB_UI_FULL : TB_UI_BASIC;
+	tb_menu_draw(m);
+}
+
+static void probe_tick(struct tb_menu *m) {
+	if (m->probe != 1 || m->now - m->probe_ms < TB_MENU_PROBE_MS) return;
+	if (m->da2) { decide(m); return; }
+	m->probe = 2;           /* nobody there to answer (a script, a log): plain */
+	m->ui = TB_UI_PLAIN;
+	tb_menu_draw(m);
+}
+
 void tb_menu_terminal(struct tb_menu *m) {
 	if (!m->held) m->left_ms = m->timeout_ms;   /* show the whole countdown */
+	if (m->want == TB_UI_AUTO) {
+		m->ui = TB_UI_PLAIN;
+		m->probe = 1;
+		m->probe_ms = m->now;
+		m->da2 = m->utf8 = 0;
+		m->esc = 0;
+		raw(m, "\033[H\u2500\033[6n\033[>c\033[c");
+		return;
+	}
 	tb_menu_draw(m);
 }
 
@@ -474,20 +501,39 @@ static enum tb_action press(struct tb_menu *m, int k) {
 }
 
 /* bytes to keys: CSI and SS3 sequences (ESC [ A, ESC O A, ESC [ 5 ~ ...) */
+static enum tb_action plain_key(struct tb_menu *m, char c);
+
+/* a key: to the menu being drawn */
+static enum tb_action key(struct tb_menu *m, int k) {
+	if (m->ui) return press(m, k);
+	return k < 256 ? plain_key(m, (char)k) : TB_ACT_NONE;
+}
+
+/* bytes to keys: CSI and SS3 sequences (ESC [ A, ESC O A, ESC [ 5 ~ ...),
+ * and the terminal's answers to ui = auto's questions */
 static enum tb_action key_full(struct tb_menu *m, unsigned char c) {
 	if (m->esc == 1) {
-		if (c == '[' || c == 'O') { m->esc = 2; m->esc_p = 0; return TB_ACT_NONE; }
+		if (c == '[' || c == 'O') { m->esc = 2; m->esc_p = m->esc_p2 = m->esc_priv = 0; return TB_ACT_NONE; }
 		m->esc = 0;
-		press(m, TB_KEY_ESC);
+		if (m->ui) press(m, TB_KEY_ESC);
 	} else if (m->esc >= 2) {
+		if (m->esc == 2 && !m->esc_p && !m->esc_priv && (c == '?' || c == '>')) { m->esc_priv = c; return TB_ACT_NONE; }
 		if (c >= '0' && c <= '9') {
 			if (m->esc == 2 && m->esc_p < 1000) m->esc_p = m->esc_p * 10 + (c - '0');
+			if (m->esc == 3 && m->esc_p2 < 1000) m->esc_p2 = m->esc_p2 * 10 + (c - '0');
 			return TB_ACT_NONE;
 		}
-		if (c == ';') { m->esc = 3; return TB_ACT_NONE; }
+		if (c == ';') { m->esc = m->esc == 2 ? 3 : 4; return TB_ACT_NONE; }
 		int p = m->esc_p, k = 0;
 		m->esc = 0;
 		if (c < 0x40 || c > 0x7E) return TB_ACT_NONE;
+		if (m->probe && (c == 'R' || c == 'c')) {
+			if (c == 'R') m->utf8 = m->esc_p2 == 2;     /* the line character took one column */
+			else if (m->esc_priv == '>') m->da2 = 1;
+			else if (m->esc_priv == '?') decide(m);      /* DA1: asked last, so answered last */
+			return TB_ACT_NONE;
+		}
+		if (m->esc_priv) return TB_ACT_NONE;
 		switch (c) {
 		case 'A': k = TB_KEY_UP; break;
 		case 'B': k = TB_KEY_DOWN; break;
@@ -500,14 +546,17 @@ static enum tb_action key_full(struct tb_menu *m, unsigned char c) {
 			else if (p == 6) k = TB_KEY_PGDN;
 			break;
 		}
-		return k ? press(m, k) : TB_ACT_NONE;
+		return k ? key(m, k) : TB_ACT_NONE;
 	}
 	if (c == 27) { m->esc = 1; m->esc_ms = m->now; return TB_ACT_NONE; }
-	return press(m, c);
+	return key(m, c);
 }
 
 void tb_menu_ui(struct tb_menu *m, int ui, int theme, const char *title) {
-	m->ui = ui == TB_UI_FULL || ui == TB_UI_BASIC ? ui : TB_UI_PLAIN;
+	m->want = ui == TB_UI_FULL || ui == TB_UI_BASIC || ui == TB_UI_AUTO ? ui : TB_UI_PLAIN;
+	m->ui = m->want == TB_UI_AUTO ? TB_UI_PLAIN : m->want;
+	m->utf8 = 1;            /* ui = full: Unicode lines */
+	m->probe = 0;
 	m->theme = theme >= 0 && theme < TB_THEME_N ? theme : TB_THEME_MIDNIGHT;
 	m->title = title;
 	m->dirty = D_ALL;
@@ -536,7 +585,11 @@ void tb_menu_leave(struct tb_menu *m) {
 }
 
 enum tb_action tb_menu_key(struct tb_menu *m, char c) {
-	if (m->ui) return key_full(m, (unsigned char)c);
+	if (m->ui || m->want == TB_UI_AUTO) return key_full(m, (unsigned char)c);
+	return plain_key(m, c);
+}
+
+static enum tb_action plain_key(struct tb_menu *m, char c) {
 	if (!m->held) {
 		m->held = 1;
 		say(m, "\r\ncountdown stopped (h: help)\r\n> ");

@@ -13,7 +13,7 @@ dropping another UF2. With it, the apps stay on the board; they are the
 `.uf2` files their projects publish, unchanged.
 
 **Status: version 1.1 (2026-12), tested on the Machdyne Werkzeug.** The
-Raspberry Pi Pico build is tested in the emulator only so far. Also: 4,413
+Raspberry Pi Pico build is tested in the emulator only so far. Also: 4,441
 host checks on every flash size from 1 to
 16 MB, the drive checked by Linux's `fsck.fat` and mtools, and the built
 firmware run end to end in an RP2040 emulator on every board and flash size
@@ -67,9 +67,12 @@ Scripts can type commands, ended by Enter: `printf 'start musli\r' >
 /dev/ttyACM0` (also `default NAME`, `rescan`, `info`, `bootloader`; a NAME
 is a file name, with or without `.uf2`, a program name, or a number).
 Letters that arrive together are a command, a letter alone is a key; a line
-started with `:` is always a command. For a terminal without colours or
-cursor movement, or a log, set `ui = plain` in `CONFIG.TXT`: the menu is
-then lines of text. More: [docs/menu.md](docs/menu.md).
+started with `:` is always a command.
+
+Toolbelt asks the terminal what it can show: modern terminal emulators get
+the screen above, minicom and the Linux console the same in 16 colours
+with ASCII lines, and a script that does not answer gets lines of text.
+`ui` in `CONFIG.TXT` sets one instead. More: [docs/menu.md](docs/menu.md).
 
 **BOOTSEL** during the menu:
 
@@ -106,8 +109,9 @@ drive = menu           # menu: the drive appears only while the menu is held ope
                        # always: also during the countdown; off: never
 button = on            # BOOTSEL picks apps
 keep-data = on         # save and restore apps' own flash data
-ui = full              # the menu: full (256 colours), basic (16 colours:
-                       # minicom, the Linux console), plain (lines of text)
+ui = auto              # the menu: auto (asks the terminal), full (256
+                       # colours), basic (16 colours, ASCII lines: minicom),
+                       # plain (lines of text)
 theme = midnight       # midnight, dusk, feather, wing or fawn
 data.someapp.uf2 = 0x0C0000 256K   # an app's data area, if its image does not declare it
 ```
@@ -165,7 +169,7 @@ writes only its own blocks).
 ## Tests
 
 ```
-make -C test                       # host: 4,413 checks, no board, no SDK
+make -C test                       # host: 4,441 checks, no board, no SDK
 test/emu/run.sh                    # the built firmware in an emulator, every built board
 ```
 
