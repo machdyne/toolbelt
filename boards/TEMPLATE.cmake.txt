@@ -1,0 +1,36 @@
+# A new board: copy this to boards/NAME.cmake (NAME in lower case: it is the
+# -DTB_BOARD=NAME of the build and part of the file names, toolbelt-NAME.uf2),
+# fill it in, and see docs/boards.md. CI builds every boards/*.cmake.
+#
+# The board's maker or product page: https://...
+
+# its name, in the menu and INFO.TXT
+set(TB_BOARD_NAME          "My Board")
+
+# the Pico SDK's board file (src/boards/include/boards/*.h in the SDK); a
+# board of your own: put its .h in boards/sdk/ (docs/boards.md)
+set(TB_PICO_BOARD          pico)
+
+# the SDK's flash set-up code for the board's flash chip
+# (src/rp2040/boot_stage2/ in the SDK): boot2_w25q080 (Winbond W25Q and
+# most), boot2_is25lp080, boot2_w25x10cl, boot2_at25sf128a, or
+# boot2_generic_03h (any chip, slower)
+set(TB_BOOT2               boot2_w25q080)
+
+# the flash sizes it comes with, in MB (1, 2, 4, 8, 16): one Toolbelt per
+# size goes into the installer, which picks by the chip's JEDEC ID
+set(TB_FLASH_SIZES         2)
+
+# the drive's name on the computer: up to 11 characters, upper case
+set(TB_DRIVE_LABEL         "TOOLBELT")
+
+# the status LED (on in the menu): its GPIO, or -1 for none
+set(TB_LED_MENU            25)
+set(TB_LED_MENU_ACTIVE_LOW 0)
+
+# a second LED (on while copying an app; steady: Toolbelt cannot run), or -1
+set(TB_LED_BUSY            -1)
+set(TB_LED_BUSY_ACTIVE_LOW 0)
+
+# 1: the BOOTSEL button picks apps in the menu; 0: the board has none
+set(TB_BUTTON              1)

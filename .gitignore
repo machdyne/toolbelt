@@ -1,0 +1,9 @@
+build/
+test/tb_test
+test/mkimage
+test/screen
+test/*.o
+test/emu/rp2040js/
+node_modules/
+.DS_Store
+*~

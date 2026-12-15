@@ -1,0 +1,170 @@
+# Toolbelt's tests, builds and releases (docs/releasing.md).
+#
+# Every push and pull request: the host tests, then for every board in
+# boards/ (found by its .cmake file: a new board needs no change here) the
+# firmware and the emulator tests on each flash size it lists.
+#
+# A release, with every board's files attached, comes from either:
+#   - Actions > ci > Run workflow, with the version (for example v1.1):
+#     tags the commit just built and publishes the release;
+#   - pushing a tag starting with "v" (git tag v1.1 && git push origin v1.1),
+#     or making a release with a new tag on GitHub's Releases page.
+# The version must be the one in CMakeLists.txt (TB_VERSION), or the release
+# stops before publishing anything.
+
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release this commit as (for example v1.1; empty: only build and test)'
+        required: false
+        default: ''
+
+env:
+  # pinned to what Toolbelt was tested with; update deliberately
+  PICO_SDK_TAG: 2.1.0
+  PICO_SDK_COMMIT: 95ea6acad131124694cda1c162c52cd30e0aece0
+
+jobs:
+  host:
+    name: host tests (no board, no SDK)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: make -C test
+        run: make -C test
+      - name: the full-screen menu, as a terminal gets it (kept with the run)
+        run: |
+          make -C test screen
+          mkdir -p screens
+          for s in full basic help info scroll bad; do test/screen $s > screens/$s.txt; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: menu-screens
+          path: screens/
+      - name: the drive, checked by Linux's own tools (fsck.fat, mtools)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dosfstools mtools
+          make -C test mkimage
+          for mb in 1 2 4 8 16; do
+            test/mkimage ${mb}m /tmp/f.img "CONFIG.TXT=timeout = 3" apps/dirtyJtag.uf2=test/apps/dirtyJtag.uf2 >/dev/null
+            off=$((mb * 1048576 / 4))
+            dd if=/tmp/f.img of=/tmp/drive.img bs=4096 skip=$((off / 4096)) count=$(( (mb * 1048576 - 131072 - off) / 4096 )) status=none
+            fsck.fat -n /tmp/drive.img
+            mdir -i /tmp/drive.img ::apps | grep -qi dirtyjtag
+            echo "$mb MB: the drive is clean"
+          done
+
+  boards:
+    name: the boards
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          list=$(cd boards && ls *.cmake | sed 's/\.cmake$//' | jq -R . | jq -sc .)
+          echo "boards: $list"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+  board:
+    name: ${{ matrix.board }}
+    needs: [host, boards]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.boards.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: ARM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+      - name: the Pico SDK (pinned) with TinyUSB
+        run: |
+          git clone -q --depth 1 --branch "$PICO_SDK_TAG" https://github.com/raspberrypi/pico-sdk "$RUNNER_TEMP/pico-sdk"
+          test "$(git -C "$RUNNER_TEMP/pico-sdk" rev-parse HEAD)" = "$PICO_SDK_COMMIT"
+          git -C "$RUNNER_TEMP/pico-sdk" submodule update -q --init --depth 1 lib/tinyusb
+          echo "PICO_SDK_PATH=$RUNNER_TEMP/pico-sdk" >> "$GITHUB_ENV"
+      - name: build
+        run: |
+          cmake -B build/${{ matrix.board }} -DTB_BOARD=${{ matrix.board }}
+          cmake --build build/${{ matrix.board }} -j4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: the emulator tests (every flash size the board lists)
+        run: test/emu/run.sh ${{ matrix.board }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolbelt-${{ matrix.board }}
+          path: build/${{ matrix.board }}/toolbelt-${{ matrix.board }}*.uf2
+          if-no-files-found: error
+
+  release:
+    name: release
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.version, 'v')
+    needs: [host, board]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: the version matches CMakeLists.txt
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          want=$(sed -n 's/^set(TB_VERSION \(.*\))/\1/p' CMakeLists.txt)
+          if [ "$VERSION" != "v$want" ]; then
+            echo "::error::the release is $VERSION but CMakeLists.txt says TB_VERSION $want: change one of them"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: toolbelt-*          # the boards' files, not the menu screens
+          path: artifacts
+          merge-multiple: true
+      - name: the release notes and checksums
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          cd artifacts
+          sha256sum *.uf2 > SHA256SUMS
+          {
+            echo "## Installing"
+            echo
+            echo "Hold BOOTSEL while plugging the board in (or while pressing RESET), and drop the board's \`toolbelt-BOARD.uf2\` onto the RPI-RP2 drive. It installs the Toolbelt that fits the board's flash and restarts into it. Apps and settings on an existing Toolbelt drive are kept."
+            echo
+            echo "| Board | Install | Flash sizes |"
+            echo "|---|---|---|"
+            for f in toolbelt-*.uf2; do
+              case "$f" in *-[0-9]*m.uf2) continue ;; esac
+              b=${f#toolbelt-}; b=${b%.uf2}
+              name=$(sed -n 's/^set(TB_BOARD_NAME *"\(.*\)")/\1/p' ../boards/$b.cmake)
+              sizes=$(ls toolbelt-$b-*m.uf2 | sed "s/toolbelt-$b-//; s/m.uf2/ MB/" | sort -n | paste -sd, - | sed 's/,/, /g')
+              echo "| $name | \`$f\` | $sizes |"
+            done
+            echo
+            echo "\`toolbelt-BOARD-NM.uf2\` is Toolbelt alone for an N MB flash: it updates a board that has Toolbelt already. \`SHA256SUMS\` has the checksums."
+            echo
+          } > ../notes.md
+          cat ../notes.md
+      - name: publish (or add the files to a release made on GitHub)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$VERSION" --repo "$GITHUB_REPOSITORY" --clobber artifacts/*
+          else
+            # (Run workflow: this also creates the tag, on the commit just built)
+            gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Toolbelt $VERSION" --notes-file notes.md --generate-notes artifacts/*
+          fi
