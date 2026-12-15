@@ -48,6 +48,8 @@ jobs:
           path: screens/
       - name: the drive, checked by Linux's own tools (fsck.fat, mtools)
         run: |
+          # GitHub's runners also list Microsoft's apt repository, which fails at times: not needed here
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y dosfstools mtools
           make -C test mkimage
@@ -85,6 +87,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: ARM toolchain
         run: |
+          # GitHub's runners also list Microsoft's apt repository, which fails at times: not needed here
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
       - name: the Pico SDK (pinned) with TinyUSB
@@ -163,6 +167,8 @@ jobs:
         run: |
           if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$VERSION" --repo "$GITHUB_REPOSITORY" --clobber artifacts/*
+            # a release drafted on GitHub: published, or nobody else sees it
+            gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false
           else
             # (Run workflow: this also creates the tag, on the commit just built)
             gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \

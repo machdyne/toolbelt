@@ -97,7 +97,9 @@ struct tb_menu {
 	int blink;              /* LED: blink this many times (the shown app's number), then 0 */
 	/* the full-screen menu */
 	int ui;                 /* enum tb_ui: what is drawn now (never TB_UI_AUTO) */
-	int want;               /* enum tb_ui: what CONFIG.TXT asked for */
+	int want;               /* enum tb_ui: what is wanted now (CONFIG.TXT's, or the ui command's) */
+	int cfg_want;           /* enum tb_ui: what CONFIG.TXT asked for */
+	int session;            /* the ui command chose: until the port closes */
 	int probe;              /* ui = auto: 1 asking the terminal, 2 it has not answered (plain) */
 	uint32_t probe_ms;
 	int da2, utf8;          /* the terminal answered DA2; counts UTF-8 as one character */

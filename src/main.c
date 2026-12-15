@@ -211,14 +211,17 @@ static void bootloader(void) {
 }
 
 static void rescan(void) {
-	char s[64];
+	char s[64], chosen[sizeof sys.apps[0].file] = "";
+	if (menu.ui && menu.shown >= 0) strcpy(chosen, sys.apps[menu.shown].file);
 	sys.err[0] = 0;
 	tb_sys_scan(&sys);
 	tb_sys_header(&sys, header, sizeof header);
 	tb_sys_title(&sys, title, sizeof title);
-	if (menu.ui && sys.cfg.ui == TB_UI_PLAIN) tb_menu_leave(&menu);   /* CONFIG.TXT changed it */
 	tb_menu_ui(&menu, sys.cfg.ui, sys.cfg.theme, title);
 	tb_menu_apps(&menu, sys.apps, sys.napps, sys.deflt);
+	/* the full screen: the app chosen before stays chosen, if it is still there */
+	for (int i = 0; chosen[0] && i < sys.napps; i++)
+		if (!strcmp(sys.apps[i].file, chosen)) menu.shown = i;
 	tb_menu_draw(&menu);
 	if (menu.ui) {
 		snprintf(s, sizeof s, "Read apps/ again: %d app%s.", sys.napps, sys.napps == 1 ? "" : "s");

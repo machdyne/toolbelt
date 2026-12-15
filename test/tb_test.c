@@ -699,6 +699,30 @@ static void test_vt(void) {
 	CHECK(row_has(4, "Apps (4)") && vt_unpainted(&vt) == 0);
 	/* a key that ends in R or c, when nothing was asked, is still a key */
 	CHECK(vkeys(&m, "\033[1;2R", 0) == TB_ACT_NONE && m.ui == TB_UI_FULL && vt.bad == 0);
+	/* apps/ read again (r): the look the terminal got stays (it went plain) */
+	vt_menu(&m, apps, 4, 1, 1, TB_UI_AUTO);
+	tb_menu_tick(&m, TB_MENU_SETTLE_MS);
+	vkeys(&m, "\033[1;1R\033[1;2R\033[>41;390;0c\033[?64c", 0);
+	CHECK(m.ui == TB_UI_FULL);
+	int asked = vt.asked;
+	vt_raw[0] = 0;
+	tb_menu_ui(&m, TB_UI_AUTO, TB_THEME_MIDNIGHT, "1.1\tRaspberry Pi Pico\t4 MB flash\t2861 KB free");
+	tb_menu_apps(&m, apps, 4, 1);
+	tb_menu_draw(&m);
+	tb_menu_message(&m, "Read apps/ again: 4 apps.", 0);
+	CHECK(m.ui == TB_UI_FULL && !m.probe && vt.asked == asked && row_has(4, "Apps (4)") && row_has(22, "Read apps/ again"));
+	CHECK(!strstr(vt_raw, "starting MicroPython") && vt_unpainted(&vt) == 0);
+	/* CONFIG.TXT changed between: its new look */
+	tb_menu_ui(&m, TB_UI_PLAIN, TB_THEME_MIDNIGHT, "");
+	CHECK(m.ui == TB_UI_PLAIN && vt.fg == -1 && vt.cursor);       /* the terminal put back first */
+	tb_menu_ui(&m, TB_UI_AUTO, TB_THEME_MIDNIGHT, "");
+	CHECK(m.probe == 1 && !m.asked);
+	tb_menu_draw(&m);
+	CHECK(m.ui == TB_UI_PLAIN && m.probe == 1);                    /* nothing drawn while asking */
+	CHECK(tb_menu_tick(&m, TB_MENU_SETTLE_MS) == TB_ACT_NONE && m.asked == 1);
+	vkeys(&m, "\033[1;1R\033[1;2R\033[?1;2c", 0);
+	CHECK(m.ui == TB_UI_BASIC);
+
 	/* the ui command: the look for the session */
 	CHECK(vkeys(&m, ":ui plain\r", 0) == TB_ACT_NONE && m.ui == TB_UI_PLAIN && !m.probe);
 	vt_raw[0] = 0;
@@ -706,6 +730,13 @@ static void test_vt(void) {
 	CHECK(vkeys(&m, ":ui full\r", 0) == TB_ACT_NONE && m.ui == TB_UI_FULL && m.utf8 && row_has(4, "Apps (4)"));
 	CHECK(vkeys(&m, ":ui auto\r", 0) == TB_ACT_NONE && m.probe == 1 && m.want == TB_UI_AUTO);
 	CHECK(vkeys(&m, ":ui purple\r", 0) == TB_ACT_NONE && m.probe == 1);
+	tb_menu_tick(&m, TB_MENU_SETTLE_MS);
+	vkeys(&m, "\033[1;1R\033[1;2R\033[>41;390;0c\033[?64c", 0);
+	CHECK(vkeys(&m, ":ui basic\r", 0) == TB_ACT_NONE && m.ui == TB_UI_BASIC && m.session);
+	tb_menu_ui(&m, TB_UI_AUTO, TB_THEME_MIDNIGHT, "");             /* apps/ read again */
+	CHECK(m.ui == TB_UI_BASIC && m.session);
+	tb_menu_terminal(&m);                                          /* a new terminal */
+	CHECK(!m.session && m.want == TB_UI_AUTO && m.probe == 1);
 
 	/* ui = plain: no escape sequences at all */
 	vt_menu(&m, apps, 4, 1, 0, TB_UI_PLAIN);

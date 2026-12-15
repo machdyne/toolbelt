@@ -7,7 +7,7 @@ first two on every push, for every board (`.github/workflows/ci.yml`).
 ## Host tests
 
 ```
-make -C test            # 4,451 checks; no board, no Pico SDK
+make -C test            # 4,462 checks; no board, no Pico SDK
 ```
 
 `test/tb_test.c` runs Toolbelt's core on a simulated NOR flash

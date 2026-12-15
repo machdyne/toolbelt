@@ -34,6 +34,12 @@ b.run(300);
 check(b.out.includes('apps/musli.uf2') && b.out.includes('Countdown stopped'), 'Down: Müsli chosen, the countdown stopped');
 
 b.out = '';
+b.type('r');                          // r alone: apps/ read again, the same screen
+b.run(1500, () => b.out.includes('Read apps/ again'));
+check(b.out.includes('Read apps/ again: 2 apps') && b.out.includes('Apps (2)') && !b.out.includes('starting dirtyJtag in'),
+      'r alone: apps/ read again, still the full screen');
+
+b.out = '';
 b.type('i');
 b.run(1500, () => b.out.includes('ui auto'));
 check(b.out.includes('Information') && b.out.includes('ui auto'), 'i alone: the information page');

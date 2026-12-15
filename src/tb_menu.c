@@ -112,6 +112,7 @@ void tb_menu_hold(struct tb_menu *m) {
 
 void tb_menu_draw(struct tb_menu *m) {
 	char s[160];
+	if (m->probe == 1) return;      /* asking the terminal: drawn once it answers */
 	if (m->ui) {
 		m->dirty |= D_ALL;
 		m->last_s = -1;
@@ -219,18 +220,22 @@ static void probe_tick(struct tb_menu *m) {
 	tb_menu_draw(m);
 }
 
-void tb_menu_terminal(struct tb_menu *m) {
+static void set_want(struct tb_menu *m, int want);
+
+/* the menu for a terminal that just came: drawn, or (ui = auto) asked first */
+static void start(struct tb_menu *m) {
 	if (!m->held) m->left_ms = m->timeout_ms;   /* show the whole countdown */
-	if (m->want == TB_UI_AUTO) {
-		m->ui = TB_UI_PLAIN;
-		m->probe = 1;
-		m->probe_ms = m->now;
-		m->asked = 0;
-		m->da2 = m->utf8 = 0;
-		m->esc = 0;
-		return;
-	}
+	if (m->want == TB_UI_AUTO) { set_want(m, TB_UI_AUTO); return; }
 	tb_menu_draw(m);
+}
+
+void tb_menu_terminal(struct tb_menu *m) {
+	if (m->session) {               /* a new terminal: CONFIG.TXT's look again */
+		m->session = 0;
+		m->want = m->cfg_want;
+		m->ui = m->want == TB_UI_AUTO ? TB_UI_PLAIN : m->want;
+	}
+	start(m);
 }
 
 void tb_menu_drive_write(struct tb_menu *m) {
@@ -382,12 +387,10 @@ static enum tb_action command(struct tb_menu *m, char *cmd) {
 		         ieq(arg, "plain") ? TB_UI_PLAIN : ieq(arg, "auto") ? TB_UI_AUTO : -1;
 		if (ui < 0) { say(m, "ui full, ui basic, ui plain or ui auto\r\n"); return TB_ACT_NONE; }
 		if (m->ui) tb_menu_leave(m);
-		m->want = ui;
-		m->probe = 0;
-		m->utf8 = 1;
-		m->ui = ui == TB_UI_AUTO ? TB_UI_PLAIN : ui;
 		m->msg[0] = 0;
-		tb_menu_terminal(m);
+		set_want(m, ui);
+		m->session = 1;
+		if (ui != TB_UI_AUTO) start(m);
 		return TB_ACT_NONE;
 	}
 	if (ieq(cmd, "bootloader") || ieq(cmd, "b")) return TB_ACT_BOOTLOADER;
@@ -588,14 +591,38 @@ static enum tb_action key_full(struct tb_menu *m, unsigned char c) {
 	return key(m, c);
 }
 
-void tb_menu_ui(struct tb_menu *m, int ui, int theme, const char *title) {
-	m->want = ui == TB_UI_FULL || ui == TB_UI_BASIC || ui == TB_UI_AUTO ? ui : TB_UI_PLAIN;
-	m->ui = m->want == TB_UI_AUTO ? TB_UI_PLAIN : m->want;
+/* the look to use from now: ui = auto asks the terminal (in tick) */
+static void set_want(struct tb_menu *m, int want) {
+	if (m->ui && want != TB_UI_FULL && want != TB_UI_BASIC) tb_menu_leave(m);
+	m->want = want;
+	m->ui = want == TB_UI_AUTO ? TB_UI_PLAIN : want;
 	m->utf8 = 1;            /* ui = full: Unicode lines */
 	m->probe = 0;
+	if (want == TB_UI_AUTO) {
+		m->probe = 1;
+		m->probe_ms = m->now;
+		m->asked = 0;
+		m->da2 = m->utf8 = 0;
+		m->esc = 0;
+	}
+}
+
+void tb_menu_ui(struct tb_menu *m, int ui, int theme, const char *title) {
+	ui = ui == TB_UI_FULL || ui == TB_UI_BASIC || ui == TB_UI_AUTO ? ui : TB_UI_PLAIN;
 	m->theme = theme >= 0 && theme < TB_THEME_N ? theme : TB_THEME_MIDNIGHT;
 	m->title = title;
 	m->dirty = D_ALL;
+	/* the same setting again (apps/ read again): what the terminal answered,
+	 * or the ui command chose, stays */
+	if (ui == m->cfg_want && (m->want == ui || m->session)) return;
+	m->cfg_want = ui;
+	m->session = 0;
+	if (ui == TB_UI_AUTO && m->want != TB_UI_AUTO && !m->ui && !m->now) {
+		/* the first setting, before any terminal: asked when one opens the port */
+		m->want = ui;
+		return;
+	}
+	set_want(m, ui);
 }
 
 void tb_menu_message(struct tb_menu *m, const char *text, int err) {
