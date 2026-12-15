@@ -687,6 +687,10 @@ static void test_sys(const struct tb_layout *lay) {
 	CHECK(sys.fs.volbase == 0);    /* no partition table */
 	char label[24];
 	CHECK(f_getlabel("", label, 0) == FR_OK && !strcmp(label, TB_DRIVE_LABEL));
+	/* the same label in the boot sector (fsck.fat 4.2 checks they match) */
+	char bs[12] = "           ";
+	memcpy(bs, TB_DRIVE_LABEL, strlen(TB_DRIVE_LABEL));
+	CHECK(!memcmp(sf.mem + lay->drive_off + 43, bs, 11));
 	/* only the drive's area and the state were written */
 	int outside = 0;
 	for (uint32_t s = 0; s < lay->flash / 4096; s++) {

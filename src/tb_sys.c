@@ -6,6 +6,7 @@
 #include <string.h>
 #include <ctype.h>
 #include "tb_sys.h"
+#include "diskio.h"
 #include "tb_copy.h"
 #include "tb_crc.h"
 
@@ -95,6 +96,12 @@ static int format(struct tb_sys *s) {
 	MKFS_PARM p = { FM_FAT | FM_SFD, 1, 8, 128, 4096 };  /* FAT12, no partition table, 4 KB clusters aligned to erase sectors */
 	FRESULT r = f_mkfs("", &p, s->sec, sizeof s->sec);
 	if (r != FR_OK) return fail(s, "cannot make the drive", fres(r));
+	/* the label in the boot sector too, not only in the root directory
+	 * (f_setlabel's): fsck.fat 4.2 and later count a difference as an error */
+	if (disk_read(0, s->sec, 0, 1) != RES_OK) return fail(s, "cannot read the new drive", 0);
+	memset(s->sec + 43, ' ', 11);
+	memcpy(s->sec + 43, TB_DRIVE_LABEL, strlen(TB_DRIVE_LABEL));
+	if (disk_write(0, s->sec, 0, 1) != RES_OK) return fail(s, "cannot write the new drive", 0);
 	if ((r = f_mount(&s->fs, "", 1)) != FR_OK) return fail(s, "cannot mount the new drive", fres(r));
 	f_setlabel(TB_DRIVE_LABEL);
 	f_mkdir("apps");
