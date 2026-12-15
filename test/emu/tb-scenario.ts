@@ -30,7 +30,7 @@ check(b2.indexOf(Buffer.from([tbOff & 0xff, (tbOff >> 8) & 0xff, (tbOff >> 16) &
       'Toolbelt\'s flash set-up code at the start, jumping to Toolbelt');
 
 // 2. the menu
-b.run(4000, () => b.connected && b.out.includes('dirtyJtag.uf2'));
+b.run(4000, () => b.connected && b.out.includes('dirtyJtag.uf2') && b.out.includes('musli.uf2'));   // the whole list, not its first USB packet
 check(b.connected, 'USB serial port came up');
 check(MENU.test(b.out), 'menu header shown');
 const lit = ledMenu(b);

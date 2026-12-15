@@ -196,11 +196,26 @@ static void decide(struct tb_menu *m) {
 	tb_menu_draw(m);
 }
 
+static void ask(struct tb_menu *m) {
+	m->asked++;
+	m->ncpr = 0;
+	m->probe_ms = m->now;
+	raw(m, "\033[6n\u2500\033[6n\033[>c\033[c");
+}
+
 static void probe_tick(struct tb_menu *m) {
-	if (m->probe != 1 || m->now - m->probe_ms < TB_MENU_PROBE_MS) return;
+	if (m->probe != 1) return;
+	if (!m->asked) {
+		if (m->now - m->probe_ms >= TB_MENU_SETTLE_MS) ask(m);
+		return;
+	}
+	if (m->now - m->probe_ms < TB_MENU_PROBE_MS) return;
 	if (m->da2) { decide(m); return; }
+	if (m->asked < 2) { ask(m); return; }
 	m->probe = 2;           /* nobody there to answer (a script, a log): plain */
 	m->ui = TB_UI_PLAIN;
+	raw(m, "\r\n(the terminal did not answer: the plain menu; `ui full` or `ui basic`\r\n"
+	       "for the full screen, `ui = ...` in CONFIG.TXT for good)\r\n");
 	tb_menu_draw(m);
 }
 
@@ -210,9 +225,9 @@ void tb_menu_terminal(struct tb_menu *m) {
 		m->ui = TB_UI_PLAIN;
 		m->probe = 1;
 		m->probe_ms = m->now;
+		m->asked = 0;
 		m->da2 = m->utf8 = 0;
 		m->esc = 0;
-		raw(m, "\033[H\u2500\033[6n\033[>c\033[c");
 		return;
 	}
 	tb_menu_draw(m);
@@ -278,6 +293,7 @@ static const char help[] =
 	"  r             read apps/ again (after copying files)\r\n"
 	"  i             information\r\n"
 	"  b             the RP2040 bootloader (its own USB drive)\r\n"
+	"  ui full       the full screen (ui basic: 16 colours; ui plain: this)\r\n"
 	"  BOOTSEL       next app; held 2 s: start it and make it the default\r\n"
 	"  RESET twice   this menu, held open\r\n";
 
@@ -293,6 +309,7 @@ static const char help_full[] =
 	"L, Ctrl-L       draw the screen again\r\n"
 	"?, H            this page\r\n"
 	":start NAME     a typed command (also :default NAME, :help ...)\r\n"
+	":ui plain       lines of text (:ui basic, :ui full, :ui auto)\r\n"
 	"\r\n"
 	"BOOTSEL button  the next app; held 2 s: start it, make it the default\r\n"
 	"RESET twice     this menu, with the countdown stopped\r\n"
@@ -359,6 +376,20 @@ static enum tb_action command(struct tb_menu *m, char *cmd) {
 	}
 	if (ieq(cmd, "rescan") || ieq(cmd, "r")) return TB_ACT_RESCAN;
 	if (ieq(cmd, "info") || ieq(cmd, "i")) return TB_ACT_INFO;
+	if (ieq(cmd, "ui")) {
+		/* the look, for this session (CONFIG.TXT's ui = ... for good) */
+		int ui = ieq(arg, "full") ? TB_UI_FULL : ieq(arg, "basic") ? TB_UI_BASIC :
+		         ieq(arg, "plain") ? TB_UI_PLAIN : ieq(arg, "auto") ? TB_UI_AUTO : -1;
+		if (ui < 0) { say(m, "ui full, ui basic, ui plain or ui auto\r\n"); return TB_ACT_NONE; }
+		if (m->ui) tb_menu_leave(m);
+		m->want = ui;
+		m->probe = 0;
+		m->utf8 = 1;
+		m->ui = ui == TB_UI_AUTO ? TB_UI_PLAIN : ui;
+		m->msg[0] = 0;
+		tb_menu_terminal(m);
+		return TB_ACT_NONE;
+	}
 	if (ieq(cmd, "bootloader") || ieq(cmd, "b")) return TB_ACT_BOOTLOADER;
 	if (ieq(cmd, "help") || ieq(cmd, "h") || ieq(cmd, "?")) { say(m, help); return TB_ACT_NONE; }
 	say(m, "unknown command (h: help)\r\n");
@@ -524,13 +555,18 @@ static enum tb_action key_full(struct tb_menu *m, unsigned char c) {
 			return TB_ACT_NONE;
 		}
 		if (c == ';') { m->esc = m->esc == 2 ? 3 : 4; return TB_ACT_NONE; }
-		int p = m->esc_p, k = 0;
+		int p = m->esc_p, k = 0, np = m->esc;  /* np: 2 one parameter (or none), 3 two, 4 more */
 		m->esc = 0;
 		if (c < 0x40 || c > 0x7E) return TB_ACT_NONE;
 		if (m->probe && (c == 'R' || c == 'c')) {
-			if (c == 'R') m->utf8 = m->esc_p2 == 2;     /* the line character took one column */
-			else if (m->esc_priv == '>') m->da2 = 1;
-			else if (m->esc_priv == '?') decide(m);      /* DA1: asked last, so answered last */
+			/* answers have parameters; the questions echoed back do not */
+			if (c == 'R' && np >= 3) {
+				if (m->ncpr++ == 0) m->cpr1 = m->esc_p2;
+				else m->utf8 = m->esc_p2 - m->cpr1 == 1;   /* the line character took one column */
+			} else if (c == 'c' && (p || np >= 3)) {
+				if (m->esc_priv == '>') m->da2 = 1;
+				else if (m->esc_priv == '?') decide(m);  /* DA1: asked last, so answered last */
+			}
 			return TB_ACT_NONE;
 		}
 		if (m->esc_priv) return TB_ACT_NONE;

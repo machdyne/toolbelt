@@ -18,8 +18,8 @@ b.start();
 b.run(3000, () => b.boots >= 2);
 
 b.run(4000, () => b.connected && b.out.includes('\x1b[c'));
-check(b.out.includes('\x1b[6n\x1b[>c\x1b[c') && !b.out.includes('Apps ('), 'ui = auto: it asks the terminal first');
-b.type('\x1b[1;2R\x1b[>41;390;0c\x1b[?64;1;2;6;22c');      // xterm's answers, UTF-8
+check(b.out.includes('\x1b[6n\xe2\x94\x80\x1b[6n\x1b[>c\x1b[c') && !b.out.includes('Apps ('), 'ui = auto: it asks the terminal first');
+b.type('\x1b[1;1R\x1b[1;2R\x1b[>41;390;0c\x1b[?64;1;2;6;22c');      // xterm's answers, UTF-8
 b.run(4000, () => b.out.includes('Starting dirtyJtag in'));
 check(b.out.includes('\x1b[2J') && b.out.includes(' TOOLBELT ') && b.out.includes('Apps (2)'),
       `${TB.board}, ${TB.mb} MB: the full-screen menu`);

@@ -660,34 +660,52 @@ static void test_vt(void) {
 	/* ui = auto: the terminal's answers decide */
 	vt_raw[0] = 0;
 	vt_menu(&m, apps, 4, 1, 1, TB_UI_AUTO);
-	CHECK(vt.asked == 3 && vt.bad == 0 && !row_has(4, "Apps"));
+	CHECK(!vt.asked && !vt_raw[0]);                                    /* nothing yet: the port settles */
+	CHECK(tb_menu_tick(&m, TB_MENU_SETTLE_MS) == TB_ACT_NONE && vt.asked == 4 && vt.bad == 0 && !row_has(4, "Apps"));
 	vt.used_utf8 = 0;
-	CHECK(vkeys(&m, "\033[1;2R\033[>41;390;0c", 0) == TB_ACT_NONE && m.probe == 1 && m.da2 && m.utf8);
+	/* the questions echoed back (a tty still in cooked mode) are not answers */
+	CHECK(vkeys(&m, "\033[6n\342\224\200\033[6n\033[>c\033[c", 0) == TB_ACT_NONE && m.probe == 1 && !m.da2 && !m.ncpr);
+	CHECK(vkeys(&m, "\033[5;1R\033[5;2R\033[>41;390;0c", 0) == TB_ACT_NONE && m.probe == 1 && m.da2 && m.utf8);
 	CHECK(vkeys(&m, "\033[?64;1;2;6;22c", 0) == TB_ACT_NONE && !m.probe && m.ui == TB_UI_FULL);
 	CHECK(row_has(4, "Apps (4)") && vt.used256 && vt.used_utf8 && vt.bad == 0 && vt_unpainted(&vt) == 0);
 	CHECK(vkeys(&m, "\033[B", 0) == TB_ACT_NONE && m.shown == 2);      /* keys as usual */
 	/* minicom: DA1, no DA2: basic, ASCII lines */
 	vt_menu(&m, apps, 4, 1, 1, TB_UI_AUTO);
+	tb_menu_tick(&m, TB_MENU_SETTLE_MS);
 	vt.used_utf8 = 0;
-	CHECK(vkeys(&m, "\033[1;2R\033[?1;2c", 0) == TB_ACT_NONE && m.ui == TB_UI_BASIC);
+	CHECK(vkeys(&m, "\033[3;7R\033[3;8R\033[?1;2c", 0) == TB_ACT_NONE && m.ui == TB_UI_BASIC);
 	CHECK(row_has(4, "+- Apps (4)") && !vt.used256 && !vt.used_utf8 && vt.bad == 0);
 	/* DA2 but not UTF-8 (PuTTY set to Latin-1), and no DA1: full, DEC lines, after the wait */
 	vt_menu(&m, apps, 4, 1, 1, TB_UI_AUTO);
+	tb_menu_tick(&m, TB_MENU_SETTLE_MS);
 	vt.used_utf8 = 0;
-	CHECK(vkeys(&m, "\033[1;4R\033[>0;136;0c", 0) == TB_ACT_NONE && m.probe == 1);
+	CHECK(vkeys(&m, "\033[1;1R\033[1;4R\033[>0;136;0c", 0) == TB_ACT_NONE && m.probe == 1);
 	CHECK(tb_menu_tick(&m, TB_MENU_PROBE_MS) == TB_ACT_NONE && m.ui == TB_UI_FULL && !m.utf8);
 	CHECK(row_has(4, "lq Apps (4)") && vt_at(&vt, 4, 3)->acs && !vt.used_utf8 && vt.bad == 0);
+	/* the first questions lost (flushed by the terminal program): asked again */
+	vt_menu(&m, apps, 4, 1, 1, TB_UI_AUTO);
+	tb_menu_tick(&m, TB_MENU_SETTLE_MS);
+	CHECK(tb_menu_tick(&m, TB_MENU_PROBE_MS) == TB_ACT_NONE && m.asked == 2 && m.probe == 1 && vt.asked == 8);
+	CHECK(vkeys(&m, "\033[1;1R\033[1;2R\033[>1;95;0c\033[?1;2c", 0) == TB_ACT_NONE && m.ui == TB_UI_FULL);
 	/* nobody answers (a script): plain, the countdown running; an answer later: the screen */
 	vt_raw[0] = 0;
 	vt_menu(&m, apps, 4, 1, 0, TB_UI_AUTO);
-	CHECK(tb_menu_tick(&m, 200) == TB_ACT_NONE && !strstr(vt_raw, "starting"));     /* quiet while asking */
+	CHECK(tb_menu_tick(&m, TB_MENU_SETTLE_MS) == TB_ACT_NONE && tb_menu_tick(&m, TB_MENU_PROBE_MS) == TB_ACT_NONE);
+	CHECK(!strstr(vt_raw, "starting") && m.probe == 1);                 /* quiet while asking */
 	CHECK(tb_menu_tick(&m, TB_MENU_PROBE_MS) == TB_ACT_NONE && m.ui == TB_UI_PLAIN && m.probe == 2);
-	CHECK(strstr(vt_raw, "Toolbelt") && strstr(vt_raw, "starting MicroPython in"));
+	CHECK(strstr(vt_raw, "did not answer") && strstr(vt_raw, "Toolbelt") && strstr(vt_raw, "starting MicroPython in"));
 	CHECK(vkeys(&m, "start 1\r", 0) == TB_ACT_START && m.index == 0);               /* a script's command */
-	CHECK(vkeys(&m, "\033[1;2R\033[>1;95;0c\033[?1;2c", 0) == TB_ACT_NONE && m.ui == TB_UI_FULL);
+	CHECK(vkeys(&m, "\033[1;1R\033[1;2R\033[>1;95;0c\033[?1;2c", 0) == TB_ACT_NONE && m.ui == TB_UI_FULL);
 	CHECK(row_has(4, "Apps (4)") && vt_unpainted(&vt) == 0);
 	/* a key that ends in R or c, when nothing was asked, is still a key */
 	CHECK(vkeys(&m, "\033[1;2R", 0) == TB_ACT_NONE && m.ui == TB_UI_FULL && vt.bad == 0);
+	/* the ui command: the look for the session */
+	CHECK(vkeys(&m, ":ui plain\r", 0) == TB_ACT_NONE && m.ui == TB_UI_PLAIN && !m.probe);
+	vt_raw[0] = 0;
+	CHECK(vkeys(&m, "ui basic\r", 0) == TB_ACT_NONE && m.ui == TB_UI_BASIC && row_has(4, "+- Apps (4)"));
+	CHECK(vkeys(&m, ":ui full\r", 0) == TB_ACT_NONE && m.ui == TB_UI_FULL && m.utf8 && row_has(4, "Apps (4)"));
+	CHECK(vkeys(&m, ":ui auto\r", 0) == TB_ACT_NONE && m.probe == 1 && m.want == TB_UI_AUTO);
+	CHECK(vkeys(&m, ":ui purple\r", 0) == TB_ACT_NONE && m.probe == 1);
 
 	/* ui = plain: no escape sequences at all */
 	vt_menu(&m, apps, 4, 1, 0, TB_UI_PLAIN);

@@ -63,7 +63,9 @@ enum tb_action {
 };
 
 enum tb_ui { TB_UI_PLAIN, TB_UI_FULL, TB_UI_BASIC, TB_UI_AUTO };
-#define TB_MENU_PROBE_MS 500    /* ui = auto: how long to wait for the terminal's answers */
+#define TB_MENU_SETTLE_MS 250   /* ui = auto: from the port opening to the questions (the
+                                 * terminal program sets its port up: no echo, no flush) */
+#define TB_MENU_PROBE_MS 500    /* ui = auto: how long to wait for the answers (asked twice) */
 /* ui = full's colours (docs/menu.md) */
 enum tb_theme { TB_THEME_MIDNIGHT, TB_THEME_DUSK, TB_THEME_FEATHER, TB_THEME_WING, TB_THEME_FAWN, TB_THEME_N };
 extern const char *const tb_menu_themes[TB_THEME_N];    /* their names */
@@ -99,6 +101,7 @@ struct tb_menu {
 	int probe;              /* ui = auto: 1 asking the terminal, 2 it has not answered (plain) */
 	uint32_t probe_ms;
 	int da2, utf8;          /* the terminal answered DA2; counts UTF-8 as one character */
+	int asked, ncpr, cpr1;  /* questions sent (0: waiting to); cursor positions answered */
 	int esc_p2, esc_priv;   /* an escape sequence's second parameter, its ? or > */
 	int theme;              /* enum tb_theme */
 	const char *title;      /* the title bar's fields, separated by tabs */
@@ -139,12 +142,14 @@ void tb_menu_hold(struct tb_menu *m);
  * after init: TB_UI_PLAIN); theme: enum tb_theme, for TB_UI_FULL; title: the
  * title bar, tab-separated fields (kept, not copied).
  *
- * TB_UI_AUTO asks the terminal when it opens the port: the cursor position
- * after a UTF-8 line character (CPR), then the secondary and primary device
- * attributes (DA2, DA1). An answer to DA2 (xterm, VTE, PuTTY, Windows
+ * TB_UI_AUTO asks the terminal soon after it opens the port: the cursor
+ * position before and after a UTF-8 line character (CPR), then the secondary
+ * and primary device attributes (DA2, DA1); answers without parameters (the
+ * questions echoed back) do not count. An answer to DA2 (xterm, VTE, PuTTY, Windows
  * Terminal, iTerm2, Terminal.app, tmux, ...): ui = full, with Unicode lines
  * if the line character took one column, else DEC's. DA1 alone (minicom, the
- * Linux console): ui = basic. No answer: plain, until one comes. */
+ * Linux console): ui = basic. No answer, asked twice: plain, until one
+ * comes. The command `ui full|basic|plain|auto` changes it for the session. */
 void tb_menu_ui(struct tb_menu *m, int ui, int theme, const char *title);
 /* a line for the person: plain, printed as it is (with \r\n); full screen,
  * the message line (err: in the error colour) */

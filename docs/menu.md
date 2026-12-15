@@ -98,10 +98,13 @@ printf 'default dirtyJtag\r' > /dev/ttyACM0
 | `ui = basic` | the same screen in the 16 ANSI colours, with ASCII lines (`+`, `-`, `\|`): minicom, the Linux console, older terminals. |
 | `ui = plain` | lines of text and nothing else, as in Toolbelt 1.0: logs, terminals without cursor movement, scripts that read the output. |
 
-How `auto` asks: it moves the cursor, writes one line character (`─`, in
-UTF-8) and asks where the cursor is now (CPR), then asks for the
+How `auto` asks: a quarter of a second after the port opens (once the
+terminal program has set the port up), it asks where the cursor is (CPR),
+writes one line character (`─`, in UTF-8), asks again, then asks for the
 terminal's device attributes, the secondary (DA2) and then the primary
-(DA1). The answers come back in a few milliseconds and are not shown:
+(DA1). The answers come back in a few milliseconds and are not shown;
+without them it asks once more. The questions echoed back by a port not
+yet set up are not taken for answers.
 
 - an answer to DA2 (every modern terminal emulator gives one): `full`,
   with Unicode lines if the line character took one column, else the DEC
@@ -110,8 +113,12 @@ terminal's device attributes, the secondary (DA2) and then the primary
 - DA1 but not DA2 (minicom, the Linux console): `basic`. minicom loses
   both kinds of line character (DEC's set, and UTF-8 characters its reads
   cut in two) and reads 256-colour codes as blinking text;
-- no answer in 0.5 s (a script, `cat`, a log): `plain`, until an answer
+- no answer to either (a script, `cat`, a log): `plain`, until an answer
   comes.
+
+`ui full`, `ui basic`, `ui plain` or `ui auto`, typed in the menu (`:ui
+...` on the full screen), changes the look until the port closes;
+`ui = ...` in `CONFIG.TXT` changes it for good.
 
 Colour itself cannot be asked for, so `full` sends each colour twice: the
 16-colour code, then the 256-colour one, then "blink off". A terminal with

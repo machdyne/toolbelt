@@ -13,7 +13,7 @@ dropping another UF2. With it, the apps stay on the board; they are the
 `.uf2` files their projects publish, unchanged.
 
 **Status: version 1.1 (2026-12), tested on the Machdyne Werkzeug.** The
-Raspberry Pi Pico build is tested in the emulator only so far. Also: 4,441
+Raspberry Pi Pico build is tested in the emulator only so far. Also: 4,451
 host checks on every flash size from 1 to
 16 MB, the drive checked by Linux's `fsck.fat` and mtools, and the built
 firmware run end to end in an RP2040 emulator on every board and flash size
@@ -72,7 +72,8 @@ started with `:` is always a command.
 Toolbelt asks the terminal what it can show: modern terminal emulators get
 the screen above, minicom and the Linux console the same in 16 colours
 with ASCII lines, and a script that does not answer gets lines of text.
-`ui` in `CONFIG.TXT` sets one instead. More: [docs/menu.md](docs/menu.md).
+`ui full` typed in the menu, or `ui = full` in `CONFIG.TXT`, sets one
+instead. More: [docs/menu.md](docs/menu.md).
 
 **BOOTSEL** during the menu:
 
@@ -169,7 +170,7 @@ writes only its own blocks).
 ## Tests
 
 ```
-make -C test                       # host: 4,441 checks, no board, no SDK
+make -C test                       # host: 4,451 checks, no board, no SDK
 test/emu/run.sh                    # the built firmware in an emulator, every built board
 ```
 
