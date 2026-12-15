@@ -10,7 +10,7 @@
  * colour fallback; the 16 ANSI colours for ui = basic) and lines: Unicode's
  * box drawing (or DEC's) for ui = full, ASCII for ui = basic.
  *
- *    1  TOOLBELT  1.1 · Raspberry Pi Pico · 4 MB flash · 1530 KB free
+ *    1  TOOLBELT  1.2 · Raspberry Pi Pico · 4 MB flash · 1530 KB free
  *    2  ───────────────────────────────────────────── (a blue rule)
  *    4  ┌ Apps ──────────────────────────────────────────────────────┐
  *    5  │ * 1  DirtyJTAG          1.0.0     dirtyJtag.uf2     52 KB  │   10 rows,

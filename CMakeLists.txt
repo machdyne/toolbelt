@@ -42,8 +42,8 @@ if (_l GREATER 11)
 	message(FATAL_ERROR "TB_DRIVE_LABEL: at most 11 characters")
 endif()
 
-# the version: here only (the release workflow checks a tag v1.1 against it)
-set(TB_VERSION 1.1)
+# the version: here only (the release workflow checks a tag v1.2 against it)
+set(TB_VERSION 1.2)
 # USB bcdDevice 0x1Mmm for Toolbelt M.mm: Toolbelt shares Machdyne's USB ID
 # with Müsli (2E8A:1025, bcdDevice below 0x1000); this tells them apart
 string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _v "${TB_VERSION}")

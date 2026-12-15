@@ -26,7 +26,7 @@ static uint32_t ms(void) {
 }
 
 static const char info[] =
-	"Toolbelt 1.1 on Werkzeug\r\n\r\n"
+	"Toolbelt 1.2 on Werkzeug\r\n\r\n"
 	"flash         4 MB (JEDEC ID EF4016)\r\n"
 	"active area   1024 KB\r\n"
 	"drive         2944 KB, 2168 KB free\r\n"
@@ -102,7 +102,7 @@ int main(int argc, char **argv) {
 	}
 	if (!strcmp(what, "scroll")) n = 14;
 	struct tb_menu m;
-	tb_menu_init(&m, apps, n, 1, 8000, 0, "Toolbelt 1.1 on Werkzeug    4 MB flash, 2168 KB free on the drive", out, 0);
+	tb_menu_init(&m, apps, n, 1, 8000, 0, "Toolbelt 1.2 on Werkzeug    4 MB flash, 2168 KB free on the drive", out, 0);
 	if (!strcmp(what, "live")) {
 		int ui = TB_UI_AUTO, theme = TB_THEME_MIDNIGHT;
 		static const char *const uis[] = { "plain", "full", "basic", "auto" };
@@ -111,12 +111,12 @@ int main(int argc, char **argv) {
 			for (int t = 0; t < TB_THEME_N; t++) if (!strcmp(argv[i], tb_menu_themes[t])) theme = t;
 		}
 		m.held = 0;
-		return live(&m, ui, theme, "1.1\tWerkzeug\t4 MB flash\t2168 KB free", info);
+		return live(&m, ui, theme, "1.2\tWerkzeug\t4 MB flash\t2168 KB free", info);
 	}
 	int theme = TB_THEME_MIDNIGHT;
 	for (int t = 0; argc > 2 && t < TB_THEME_N; t++) if (!strcmp(argv[2], tb_menu_themes[t])) theme = t;
 	tb_menu_ui(&m, !strcmp(what, "basic") ? TB_UI_BASIC : TB_UI_FULL, theme,
-	           "1.1\tWerkzeug\t4 MB flash\t2168 KB free");
+	           "1.2\tWerkzeug\t4 MB flash\t2168 KB free");
 	tb_menu_terminal(&m);
 	tb_menu_tick(&m, 2600);
 	if (!strcmp(what, "help")) { tb_menu_key(&m, '?'); tb_menu_tick(&m, 200); }

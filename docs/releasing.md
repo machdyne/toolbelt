@@ -6,9 +6,9 @@ each, and only then publishes. Nothing is built by hand.
 
 ## Making a release
 
-1. **Set the version** in `CMakeLists.txt` (`set(TB_VERSION 1.2)`) and say
-   what changed in the commit; push to `main` and wait for its run under
-   **Actions → ci** to go green.
+1. **Set the version** in `CMakeLists.txt` (`set(TB_VERSION 1.2)`) and add
+   a `## 1.2` section to `CHANGELOG.md`; push to `main` and wait for its run
+   under **Actions → ci** to go green.
 2. **Release it:** **Actions → ci → Run workflow**, branch `main`, version
    `v1.2` (the same number, with a `v`), **Run workflow**.
 
@@ -21,14 +21,15 @@ commit that was built. It has:
 | `toolbelt-BOARD-NM.uf2` | Toolbelt alone for an N MB flash, to update a board that has it already |
 | `SHA256SUMS` | their checksums |
 
-and notes with a table of the boards, followed by the changes since the
-last release (GitHub's generated notes).
+and notes: this version's section of `CHANGELOG.md`, a table of the
+boards, then the commits since the last release (GitHub's generated notes).
 
 **Instead of Run workflow**, either of these works too:
 
 - `git tag v1.2 && git push origin v1.2`;
 - **Releases → Draft a new release** with a new tag `v1.2`: the workflow
-  adds the files to that release.
+  adds the files to that release and publishes it (a draft is seen only by
+  the repository's members until then).
 
 ## When it stops
 

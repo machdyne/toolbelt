@@ -1,0 +1,32 @@
+# Changes
+
+## 1.2 (2026-12)
+
+- `r` (read `apps/` again) no longer drops the full-screen menu to plain
+  text: the look the terminal got, or that `ui ...` chose, stays, and so
+  does the chosen app. A change to `ui` in `CONFIG.TXT` takes effect at `r`.
+- Releases: a release drafted on GitHub is published when the workflow adds
+  its files; CI no longer fails when the runners' Microsoft package
+  repository does.
+
+## 1.1 (2026-12)
+
+The first release from its own repository: Toolbelt for any RP2040 board.
+
+- Boards: the Machdyne Werkzeug (1 and 4 MB) and the Raspberry Pi Pico
+  (2, 4, 8 and 16 MB); a new board is one file in `boards/`. One installer
+  per board picks the Toolbelt for the flash it finds.
+- A full-screen menu: arrow keys, Enter, `1`-`9`, single-key commands, the
+  chosen app's details, a countdown bar; five themes in the Eurasian jay's
+  colours (`theme = midnight` by default). `ui = auto` asks the terminal
+  what it can show: 256 colours and Unicode lines, 16 colours and ASCII
+  lines (minicom, the Linux console), or the plain text menu (scripts).
+  Typed commands still work.
+- USB ID 2E8A:1025 on every board (bcdDevice 0x1Mmm for Toolbelt M.mm).
+- The drive's label is in its boot sector too (`fsck.fat` is clean).
+- Tests on a computer and in an RP2040 emulator; releases built by GitHub
+  Actions.
+
+## 1.0
+
+Werkzeug Toolbelt, in [machdyne/werkzeug](https://github.com/machdyne/werkzeug).

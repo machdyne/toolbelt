@@ -126,7 +126,7 @@ Colour itself cannot be asked for, so `full` sends each colour twice: the
 off the blink that `5` in `38;5;N` gave it.
 
 ```
-Toolbelt 1.1 on Raspberry Pi Pico    4 MB flash, 2203 KB free on the drive
+Toolbelt 1.2 on Raspberry Pi Pico    4 MB flash, 2203 KB free on the drive
    1  DirtyJTAG                    dirtyJtag.uf2           29 KB
 *  2  MicroPython                  micropython.uf2        324 KB
    3  dev_musli                    musli.uf2               27 KB

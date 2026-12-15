@@ -5,9 +5,9 @@
 # firmware and the emulator tests on each flash size it lists.
 #
 # A release, with every board's files attached, comes from either:
-#   - Actions > ci > Run workflow, with the version (for example v1.1):
+#   - Actions > ci > Run workflow, with the version (for example v1.2):
 #     tags the commit just built and publishes the release;
-#   - pushing a tag starting with "v" (git tag v1.1 && git push origin v1.1),
+#   - pushing a tag starting with "v" (git tag v1.2 && git push origin v1.2),
 #     or making a release with a new tag on GitHub's Releases page.
 # The version must be the one in CMakeLists.txt (TB_VERSION), or the release
 # stops before publishing anything.
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release this commit as (for example v1.1; empty: only build and test)'
+        description: 'Release this commit as (for example v1.2; empty: only build and test)'
         required: false
         default: ''
 
@@ -142,6 +142,9 @@ jobs:
           cd artifacts
           sha256sum *.uf2 > SHA256SUMS
           {
+            # this version's part of CHANGELOG.md
+            awk -v v="## ${VERSION#v} " 'index($0, v) == 1 { on = 1; next } /^## / { on = 0 } on' ../CHANGELOG.md
+            echo
             echo "## Installing"
             echo
             echo "Hold BOOTSEL while plugging the board in (or while pressing RESET), and drop the board's \`toolbelt-BOARD.uf2\` onto the RPI-RP2 drive. It installs the Toolbelt that fits the board's flash and restarts into it. Apps and settings on an existing Toolbelt drive are kept."

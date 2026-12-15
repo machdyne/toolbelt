@@ -12,10 +12,10 @@ Without it, switching firmware means holding BOOTSEL, plugging in, and
 dropping another UF2. With it, the apps stay on the board; they are the
 `.uf2` files their projects publish, unchanged.
 
-**Status: version 1.1 (2026-12), tested on the Machdyne Werkzeug.** The
-Raspberry Pi Pico build is tested in the emulator only so far. Also: 4,462
-host checks on every flash size from 1 to
-16 MB, the drive checked by Linux's `fsck.fat` and mtools, and the built
+**Status: version 1.2 (2026-12). Version 1.1 is tested on the Machdyne
+Werkzeug;** 1.2's menu changes in the emulator and against minicom so far,
+and the Raspberry Pi Pico build in the emulator only. Also: 4,462 host
+checks on every flash size from 1 to 16 MB, the drive checked by Linux's `fsck.fat` and mtools, and the built
 firmware run end to end in an RP2040 emulator on every board and flash size
 below. Bench tests: [docs/hwtest.md](docs/hwtest.md).
 
@@ -182,7 +182,8 @@ builds every board and attaches the files ([docs/releasing.md](docs/releasing.md
 
 | | |
 |---|---|
-| [docs/menu.md](docs/menu.md) | the menu: keys, commands for scripts, terminals, the three looks |
+| [CHANGELOG.md](CHANGELOG.md) | what changed in each version |
+| [docs/menu.md](docs/menu.md) | the menu: keys, commands for scripts, terminals, themes, `ui = auto` |
 | [docs/design.md](docs/design.md) | how it works: the flash layout, installing, starting, copying, the state |
 | [docs/apps.md](docs/apps.md) | which apps run, apps' own data, for app authors |
 | [docs/boards.md](docs/boards.md) | the boards, and adding one |

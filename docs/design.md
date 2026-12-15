@@ -131,8 +131,8 @@ the old copy) and puts it back when the app returns.
 Toolbelt is a composite device: a serial port (CDC) for the menu and a mass
 storage device (MSC) for the drive. On every board it has Machdyne's USB
 ID, 2E8A:1025 (under Raspberry Pi's vendor ID), the one Müsli has; a host
-tells the two apart by bcdDevice, `0x1Mmm` for Toolbelt M.mm (0x1101 for
-1.1; Müsli's are below 0x1000), or by the product string "Toolbelt". The
+tells the two apart by bcdDevice, `0x1Mmm` for Toolbelt M.mm (0x1102 for
+1.2; Müsli's are below 0x1000), or by the product string "Toolbelt". The
 serial number is the flash chip's unique ID.
 
 ## BOOTSEL
