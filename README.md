@@ -204,6 +204,10 @@ builds every board and attaches the files ([docs/releasing.md](docs/releasing.md
 - **A factory image** (the installer with apps inside).
 - Only the first data area an app declares is kept.
 
+## LLM-generated code
+
+This project makes use of LLMs for code and documentation.
+
 ## License
 
 [LICENSE.md](LICENSE.md). Third-party code: FatFs R0.16 by ChaN (`fatfs/`,
