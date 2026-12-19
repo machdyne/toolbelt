@@ -43,7 +43,7 @@ if (_l GREATER 11)
 endif()
 
 # the version: here only (the release workflow checks a tag v1.2 against it)
-set(TB_VERSION 1.2)
+set(TB_VERSION 1.3)
 # USB bcdDevice 0x1Mmm for Toolbelt M.mm: Toolbelt shares Machdyne's USB ID
 # with Müsli (2E8A:1025, bcdDevice below 0x1000); this tells them apart
 string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _v "${TB_VERSION}")
@@ -92,11 +92,11 @@ endif()
 
 set(TB_CORE
 	${TB}/src/tb_crc.c ${TB}/src/tb_image.c ${TB}/src/tb_copy.c ${TB}/src/tb_disk.c
-	${TB}/src/tb_state.c ${TB}/src/tb_config.c ${TB}/src/tb_menu.c ${TB}/src/tb_menu_vt.c ${TB}/src/tb_boot.c
+	${TB}/src/tb_state.c ${TB}/src/tb_config.c ${TB}/src/tb_menu.c ${TB}/src/tb_menu_vt.c ${TB}/lib/tbui/tbui.c ${TB}/src/tb_boot.c
 	${TB}/src/tb_sys.c ${TB}/src/diskio.c)
 
 add_library(tb_fatfs STATIC ${TB}/fatfs/ff.c ${TB}/fatfs/ffunicode.c)
-target_include_directories(tb_fatfs PUBLIC ${TB}/fatfs ${TB}/src)
+target_include_directories(tb_fatfs PUBLIC ${TB}/fatfs ${TB}/src ${TB}/lib/tbui)
 target_compile_options(tb_fatfs PRIVATE -w)
 
 # Toolbelt for one flash size: its flash set-up code (the board's boot2
@@ -130,8 +130,8 @@ function(toolbelt_variant MB)
 	set_source_files_properties(${TB}/src/tb_early.c ${TB}/src/tb_crc.c ${TB}/src/tb_boot.c
 		${TB}/src/tb_state.c PROPERTIES COMPILE_OPTIONS "-fno-tree-loop-distribute-patterns")
 	# the menu: small rather than fast
-	set_source_files_properties(${TB}/src/tb_menu.c ${TB}/src/tb_menu_vt.c PROPERTIES COMPILE_OPTIONS "-Os")
-	target_include_directories(${NAME} PRIVATE ${TB}/src ${CMAKE_CURRENT_BINARY_DIR}/${NAME})
+	set_source_files_properties(${TB}/src/tb_menu.c ${TB}/src/tb_menu_vt.c ${TB}/lib/tbui/tbui.c PROPERTIES COMPILE_OPTIONS "-Os")
+	target_include_directories(${NAME} PRIVATE ${TB}/src ${TB}/lib/tbui ${CMAKE_CURRENT_BINARY_DIR}/${NAME})
 	target_compile_options(${NAME} PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation)
 	pico_set_linker_script(${NAME} ${CMAKE_CURRENT_BINARY_DIR}/${NAME}.ld)
 	pico_set_program_name(${NAME} "Toolbelt")
@@ -169,7 +169,7 @@ add_custom_command(OUTPUT ${INST_GEN} DEPENDS ${INST_DEPS} ${INST_CMDS} VERBATIM
 
 set(INSTALLER toolbelt-${TB_BOARD})
 add_executable(${INSTALLER} ${TB}/installer/installer.c ${TB}/src/tb_crc.c ${TB}/src/tb_state.c ${INST_GEN})
-target_include_directories(${INSTALLER} PRIVATE ${TB}/src ${INST})
+target_include_directories(${INSTALLER} PRIVATE ${TB}/src ${TB}/lib/tbui ${INST})
 target_compile_definitions(${INSTALLER} PRIVATE ${TB_BOARD_DEFS})
 target_compile_options(${INSTALLER} PRIVATE -Wall -Wextra -Wno-unused-parameter)
 pico_set_program_name(${INSTALLER} "Toolbelt installer")

@@ -131,8 +131,9 @@ the old copy) and puts it back when the app returns.
 Toolbelt is a composite device: a serial port (CDC) for the menu and a mass
 storage device (MSC) for the drive. On every board it has Machdyne's USB
 ID, 2E8A:1025 (under Raspberry Pi's vendor ID), the one Müsli has; a host
-tells the two apart by bcdDevice, `0x1Mmm` for Toolbelt M.mm (0x1102 for
-1.2; Müsli's are below 0x1000), or by the product string "Toolbelt". The
+tells the two apart by bcdDevice, `0x1Mmm` for Toolbelt M.mm (0x1103 for
+1.3; Müsli's are below 0x1000; Toolbench's tools `0x2Mmm`), or by the product
+string "Toolbelt". The
 serial number is the flash chip's unique ID.
 
 ## BOOTSEL
@@ -154,7 +155,8 @@ briefly releasing the line and reading its level, about every 20 ms.
 | `src/tb_state.c` | the state sector |
 | `src/tb_config.c` | `CONFIG.TXT` |
 | `src/tb_menu.c` | the menu, as a state machine (docs/menu.md) |
-| `src/tb_menu_vt.c` | the full-screen menu's screen: VT100, the jay's colours |
+| `src/tb_menu_vt.c` | the full-screen menu's layout |
+| `lib/tbui/` | the terminal side: colours, themes, lines, boxes, keys, `ui = auto` (shared with Toolbench) |
 | `src/tb_boot.c`, `tb_early.c` | the decision at a reset, and the entry before the C runtime |
 | `src/main.c`, `usb.c`, `tb_flash_rp2040.c` | the firmware: the loop, LEDs, BOOTSEL, USB serial and drive, flash |
 | `boot2/` | Toolbelt's boot2 (the SDK's, with another jump) |

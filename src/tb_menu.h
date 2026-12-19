@@ -39,6 +39,7 @@
 #define TB_MENU_H
 
 #include <stdint.h>
+#include "tbui.h"
 
 #define TB_MENU_MAX_APPS 16
 
@@ -62,21 +63,33 @@ enum tb_action {
 	TB_ACT_INFO,
 };
 
-enum tb_ui { TB_UI_PLAIN, TB_UI_FULL, TB_UI_BASIC, TB_UI_AUTO };
-#define TB_MENU_SETTLE_MS 250   /* ui = auto: from the port opening to the questions (the
-                                 * terminal program sets its port up: no echo, no flush) */
-#define TB_MENU_PROBE_MS 500    /* ui = auto: how long to wait for the answers (asked twice) */
-/* ui = full's colours (docs/menu.md) */
-enum tb_theme { TB_THEME_MIDNIGHT, TB_THEME_DUSK, TB_THEME_FEATHER, TB_THEME_WING, TB_THEME_FAWN, TB_THEME_N };
-extern const char *const tb_menu_themes[TB_THEME_N];    /* their names */
+/* the looks and the themes: lib/tbui (shared with Toolbench) */
+#define TB_UI_PLAIN TBUI_PLAIN
+#define TB_UI_FULL TBUI_FULL
+#define TB_UI_BASIC TBUI_BASIC
+#define TB_UI_AUTO TBUI_AUTO
+#define TB_MENU_SETTLE_MS TBUI_SETTLE_MS
+#define TB_MENU_PROBE_MS TBUI_PROBE_MS
+#define TB_THEME_MIDNIGHT TBUI_MIDNIGHT
+#define TB_THEME_DUSK TBUI_DUSK
+#define TB_THEME_FEATHER TBUI_FEATHER
+#define TB_THEME_WING TBUI_WING
+#define TB_THEME_FAWN TBUI_FAWN
+#define TB_THEME_N TBUI_NTHEMES
+#define tb_menu_themes tbui_themes
 
 #define TB_MENU_ROWS 10         /* full screen: app rows shown */
 #define TB_MENU_BURST_MS 120    /* a hotkey alone for this long acts; else it starts a line */
-#define TB_MENU_ESC_MS 30
 #define TB_MENU_PAGE_ROWS 19    /* full screen: a page's text rows */
 
-/* keys from escape sequences */
-enum { TB_KEY_UP = 0x100, TB_KEY_DOWN, TB_KEY_PGUP, TB_KEY_PGDN, TB_KEY_HOME, TB_KEY_END, TB_KEY_ESC };       /* an Esc with nothing after it for this long is the Esc key */
+/* keys from escape sequences (tbui) */
+#define TB_KEY_UP TBUI_KEY_UP
+#define TB_KEY_DOWN TBUI_KEY_DOWN
+#define TB_KEY_PGUP TBUI_KEY_PGUP
+#define TB_KEY_PGDN TBUI_KEY_PGDN
+#define TB_KEY_HOME TBUI_KEY_HOME
+#define TB_KEY_END TBUI_KEY_END
+#define TB_KEY_ESC TBUI_KEY_ESC
 
 struct tb_menu {
 	const struct tb_app *apps;
@@ -96,21 +109,13 @@ struct tb_menu {
 	int set_default;        /* START: also make it the default */
 	int blink;              /* LED: blink this many times (the shown app's number), then 0 */
 	/* the full-screen menu */
-	int ui;                 /* enum tb_ui: what is drawn now (never TB_UI_AUTO) */
+	struct tbui t;          /* the terminal: t.ui is what is drawn now (never TB_UI_AUTO),
+	                         * t.probe says whether ui = auto is asking */
 	int want;               /* enum tb_ui: what is wanted now (CONFIG.TXT's, or the ui command's) */
 	int cfg_want;           /* enum tb_ui: what CONFIG.TXT asked for */
 	int session;            /* the ui command chose: until the port closes */
-	int probe;              /* ui = auto: 1 asking the terminal, 2 it has not answered (plain) */
-	uint32_t probe_ms;
-	int da2, utf8;          /* the terminal answered DA2; counts UTF-8 as one character */
-	int asked, ncpr, cpr1;  /* questions sent (0: waiting to); cursor positions answered */
-	int esc_p2, esc_priv;   /* an escape sequence's second parameter, its ? or > */
-	int theme;              /* enum tb_theme */
 	const char *title;      /* the title bar's fields, separated by tabs */
-	uint32_t now;           /* ms, from tick */
 	int top;                /* the first app row on the screen */
-	int esc, esc_p;         /* escape sequence: 1 ESC, 2 CSI or SS3, 3 more parameters */
-	uint32_t esc_ms;
 	int pending;            /* a hotkey waiting to see if more keys follow */
 	uint32_t pending_ms;
 	int prev;               /* the last key (CR LF is one Enter) */
@@ -120,9 +125,6 @@ struct tb_menu {
 	int page_top;
 	int bar;                /* countdown cells shown */
 	unsigned dirty;
-	int role;               /* the colours last set */
-	char ob[512];
-	int nob;
 };
 
 void tb_menu_init(struct tb_menu *m, const struct tb_app *apps, int napps, int deflt,

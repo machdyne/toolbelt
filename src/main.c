@@ -153,7 +153,7 @@ static int drive_wanted(void) {
 
 static void print_error(void) {
 	char s[128];
-	if (menu.ui) {
+	if (menu.t.ui) {
 		snprintf(s, sizeof s, "Error: %s", sys.err);
 		tb_menu_message(&menu, s, 1);
 		return;
@@ -166,7 +166,7 @@ static void start_app(int i, int set_default) {
 	char s[128];
 	if (set_default && tb_sys_set_default(&sys, i) == 0)
 		tb_menu_apps(&menu, sys.apps, sys.napps, sys.deflt);
-	if (menu.ui) {
+	if (menu.t.ui) {
 		snprintf(s, sizeof s, "Starting %s (%s) ...", sys.apps[i].name, sys.apps[i].file);
 		tb_menu_message(&menu, s, 0);
 	} else {
@@ -181,7 +181,7 @@ static void start_app(int i, int set_default) {
 		print_error();
 		return;
 	}
-	if (menu.ui) {
+	if (menu.t.ui) {
 		/* the terminal back as it was, for the app */
 		tb_menu_leave(&menu);
 		snprintf(s, sizeof s, "Toolbelt: starting %s (%s)\r\n", sys.apps[i].name, sys.apps[i].file);
@@ -212,7 +212,7 @@ static void bootloader(void) {
 
 static void rescan(void) {
 	char s[64], chosen[sizeof sys.apps[0].file] = "";
-	if (menu.ui && menu.shown >= 0) strcpy(chosen, sys.apps[menu.shown].file);
+	if (menu.t.ui && menu.shown >= 0) strcpy(chosen, sys.apps[menu.shown].file);
 	sys.err[0] = 0;
 	tb_sys_scan(&sys);
 	tb_sys_header(&sys, header, sizeof header);
@@ -223,7 +223,7 @@ static void rescan(void) {
 	for (int i = 0; chosen[0] && i < sys.napps; i++)
 		if (!strcmp(sys.apps[i].file, chosen)) menu.shown = i;
 	tb_menu_draw(&menu);
-	if (menu.ui) {
+	if (menu.t.ui) {
 		snprintf(s, sizeof s, "Read apps/ again: %d app%s.", sys.napps, sys.napps == 1 ? "" : "s");
 		tb_menu_message(&menu, s, 0);
 	}
@@ -240,7 +240,7 @@ static void act(enum tb_action a) {
 	case TB_ACT_START: start_app(menu.index, menu.set_default); break;
 	case TB_ACT_DEFAULT:
 		if (tb_sys_set_default(&sys, menu.index) == 0) {
-			if (menu.ui) tb_menu_message(&menu, "The default is set.", 0);
+			if (menu.t.ui) tb_menu_message(&menu, "The default is set.", 0);
 			else say("default set\r\n> ");
 		}
 		else print_error();

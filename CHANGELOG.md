@@ -1,5 +1,15 @@
 # Changes
 
+## 1.3 (2026-12)
+
+- `lib/tbui`: the menu's terminal side (the screen, themes, lines, keys and
+  `ui = auto`'s questions to the terminal) is now a library, shared with
+  [Toolbench](https://github.com/machdyne/toolbench)'s tools, which include
+  Toolbelt as a git submodule. Toolbelt's menu is built on it and behaves
+  as in 1.2.
+- `lib/tbui` also reads the Left, Right and Delete keys, for the tools;
+  Toolbelt's menu ignores them, as before.
+
 ## 1.2 (2026-12)
 
 - `r` (read `apps/` again) no longer drops the full-screen menu to plain

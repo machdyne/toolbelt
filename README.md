@@ -12,8 +12,8 @@ Without it, switching firmware means holding BOOTSEL, plugging in, and
 dropping another UF2. With it, the apps stay on the board; they are the
 `.uf2` files their projects publish, unchanged.
 
-**Status: version 1.2 (2026-12). Version 1.1 is tested on the Machdyne
-Werkzeug;** 1.2's menu changes in the emulator and against minicom so far,
+**Status: version 1.3 (2026-12). Version 1.1 is tested on the Machdyne
+Werkzeug;** 1.2's and 1.3's menu changes in the emulator and against minicom so far,
 and the Raspberry Pi Pico build in the emulator only. Also: 4,462 host
 checks on every flash size from 1 to 16 MB, the drive checked by Linux's `fsck.fat` and mtools, and the built
 firmware run end to end in an RP2040 emulator on every board and flash size
@@ -142,6 +142,10 @@ build, CircuitPython) do not fit: the drive is there. The menu and
 an app can keep data, return to the menu, or find out that Toolbelt
 started it.
 
+[Toolbench](https://github.com/machdyne/toolbench) is a set of such apps
+made for Toolbelt (a USB-to-UART bridge first), with the same menu: its
+terminal side is `lib/tbui` here.
+
 ## How it works
 
 The RP2040 runs code straight from flash, at the address it was linked for,
@@ -190,6 +194,7 @@ builds every board and attaches the files ([docs/releasing.md](docs/releasing.md
 | [docs/testing.md](docs/testing.md) | the host tests, the emulator, the bench tests |
 | [docs/hwtest.md](docs/hwtest.md) | bench tests on a real board, and their results |
 | [docs/releasing.md](docs/releasing.md) | making a release |
+| [lib/tbui/README.md](lib/tbui/README.md) | the menu's terminal side, as a library (Toolbench uses it) |
 
 ## Not yet
 
