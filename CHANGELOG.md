@@ -1,5 +1,17 @@
 # Changes
 
+## 1.4 (2026-12)
+
+- Apps say what they are: the menu shows an app's program description
+  (from its own `.uf2`, the Pico SDK's binary info) under the list, so
+  "machprog" or "dev_musli" comes with a line saying what it does. `A`
+  (or `about NAME`) shows its about page: the description, its URL and its
+  feature lines (how to use it). `INFO.TXT` and the plain menu have them
+  too. Nothing else to copy: an app sets them when it is built
+  (docs/apps.md, "Saying what an app is").
+- The details box is a line shorter for the facts: program and version,
+  size, board, data area.
+
 ## 1.3 (2026-12)
 
 - `lib/tbui`: the menu's terminal side (the screen, themes, lines, keys and

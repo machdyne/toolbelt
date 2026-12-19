@@ -23,6 +23,44 @@ it is:
 The menu lists an app that fails with the reason in place of its size, and
 `INFO.TXT` has the same.
 
+## Saying what an app is
+
+The program name says which app it is; it doesn't say what it does
+("machprog", "dev_musli"). An app says that in its own `.uf2`, in the Pico
+SDK's binary info, and the menu shows it: the description under the list,
+the rest on the app's about page (`A`, or `about NAME`), and all of it in
+`INFO.TXT`. `picotool info` shows the same fields.
+
+| Binary info | Set with | Toolbelt shows |
+|---|---|---|
+| program description | `pico_set_program_description(TARGET "...")` in CMake, or `bi_decl(bi_program_description("..."))` | the line under the list; keep it under 74 characters (the first 95 are kept) |
+| program URL | `pico_set_program_url(TARGET "...")`, or `bi_program_url` | the about page |
+| program features | `bi_decl(bi_program_feature("..."))`, any number | the about page, a line each: how to use it |
+
+For example, Toolbench's bridge:
+
+```c
+#include "pico/binary_info.h"
+
+bi_decl(bi_program_description("USB to UART bridge: up to 4 serial ports, on any pins"));
+bi_decl(bi_program_url("https://github.com/machdyne/toolbench (docs/bridge.md)"));
+bi_decl(bi_program_feature("The speed and format follow the program that opens the port"));
+bi_decl(bi_program_feature("Serial ports 2 to 5 (ACM1 to ACM4): UART ports 1 to 4"));
+bi_decl(bi_program_feature("First serial port (ACM0): the settings: pins, speed, format"));
+```
+
+Write each feature line so it stands on its own: a short instruction or
+fact, under 70 characters. The image lists them in the order the linker
+put them, which Toolbelt keeps; with GCC that is the reverse of the order
+in one C file (as above, declared bottom up). The SDK adds some itself
+("USB stdin / stdout" when an app uses USB stdio), which say something
+useful too.
+
+What makes a good description: what the app is, as someone choosing from
+the list needs to know it. "USB to UART bridge: up to 4 serial ports" says
+it; "Toolbench bridge" doesn't. Apps that declare nothing show "It does not
+say what it is" and their name, version and board as before.
+
 ## Apps known to work
 
 | App | Notes |

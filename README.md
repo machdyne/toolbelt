@@ -12,8 +12,8 @@ Without it, switching firmware means holding BOOTSEL, plugging in, and
 dropping another UF2. With it, the apps stay on the board; they are the
 `.uf2` files their projects publish, unchanged.
 
-**Status: version 1.3 (2026-12). Version 1.1 is tested on the Machdyne
-Werkzeug;** 1.2's and 1.3's menu changes in the emulator and against minicom so far,
+**Status: version 1.4 (2026-12). Version 1.1 is tested on the Machdyne
+Werkzeug;** 1.2 to 1.4's menu changes in the emulator and against minicom so far,
 and the Raspberry Pi Pico build in the emulator only. Also: 4,462 host
 checks on every flash size from 1 to 16 MB, the drive checked by Linux's `fsck.fat` and mtools, and the built
 firmware run end to end in an RP2040 emulator on every board and flash size
@@ -50,11 +50,12 @@ It is a full screen in the colours of the Eurasian jay (five themes:
 
 | | |
 |---|---|
-| Up, Down (PgUp, PgDn, Home, End) | choose an app; its details show below the list |
+| Up, Down (PgUp, PgDn, Home, End) | choose an app; below the list, what it says it is and its details |
 | Enter | start the chosen app (`*`: the default) |
 | `1` to `9` | start that app at once (with 10 or more apps, `1` waits for a second digit or Enter) |
 | `d` | make the chosen app the default |
 | `r` | read `apps/` again (after copying files) |
+| `a` | about the chosen app: what it is and how to use it, from its own `.uf2` ([docs/apps.md](docs/apps.md)) |
 | `i` | information: board, flash, drive, the app in the active area, the settings |
 | `b` | the RP2040's own bootloader (RPI-RP2) |
 | `?`, `h` | help; `l` or Ctrl-L draws the screen again |

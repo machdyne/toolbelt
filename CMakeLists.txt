@@ -43,7 +43,7 @@ if (_l GREATER 11)
 endif()
 
 # the version: here only (the release workflow checks a tag v1.2 against it)
-set(TB_VERSION 1.3)
+set(TB_VERSION 1.4)
 # USB bcdDevice 0x1Mmm for Toolbelt M.mm: Toolbelt shares Machdyne's USB ID
 # with Müsli (2E8A:1025, bcdDevice below 0x1000); this tells them apart
 string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _v "${TB_VERSION}")

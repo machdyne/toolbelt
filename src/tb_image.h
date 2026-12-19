@@ -30,6 +30,13 @@ enum tb_kind { TB_KIND_UF2, TB_KIND_BIN };
 
 struct tb_area { uint32_t off, size; };   /* flash offsets */
 
+/* what an app says about itself, in the Pico SDK's binary info (docs/apps.md,
+ * "Saying what an app is"): pico_set_program_description, _url, and
+ * bi_program_feature lines */
+#define TB_DESC_MAX 96
+#define TB_URL_MAX 96
+#define TB_FEAT_MAX 400
+
 struct tb_image {
 	const struct tb_file *f;
 	enum tb_kind kind;
@@ -39,6 +46,9 @@ struct tb_image {
 	char name[40];              /* program name (or the file's name, set by the caller) */
 	char version[40];
 	char board[32];
+	char desc[TB_DESC_MAX];     /* what it is: the program description (one line) */
+	char url[TB_URL_MAX];       /* the program URL */
+	char feat[TB_FEAT_MAX];     /* the program features, one a line ('\n' after each) */
 	struct tb_area data[TB_MAX_AREAS];  /* declared data areas (block devices) */
 	int ndata;
 	int ok;                     /* 1: Toolbelt can run it */

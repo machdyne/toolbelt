@@ -230,7 +230,7 @@ static void rescan(void) {
 }
 
 static void info(void) {
-	static char text[2048];
+	static char text[TB_INFO_MAX];
 	tb_sys_info(&sys, text, sizeof text);
 	tb_menu_page(&menu, "Information (also in INFO.TXT on the drive)", text);
 }

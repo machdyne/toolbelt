@@ -63,6 +63,8 @@ int tb_sys_prepare(struct tb_sys *s, int i);
 /* Make apps[i] the default (kept in the state, not in CONFIG.TXT). */
 int tb_sys_set_default(struct tb_sys *s, int i);
 /* The text of INFO.TXT (and of the menu's `i`). */
+/* INFO.TXT's text: at most this (16 apps, each with its description and features) */
+#define TB_INFO_MAX 6144
 void tb_sys_info(struct tb_sys *s, char *out, uint32_t max);
 /* Write INFO.TXT if its text changed. */
 int tb_sys_write_info(struct tb_sys *s);

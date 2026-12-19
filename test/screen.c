@@ -26,7 +26,7 @@ static uint32_t ms(void) {
 }
 
 static const char info[] =
-	"Toolbelt 1.2 on Werkzeug\r\n\r\n"
+	"Toolbelt 1.4 on Werkzeug\r\n\r\n"
 	"flash         4 MB (JEDEC ID EF4016)\r\n"
 	"active area   1024 KB\r\n"
 	"drive         2944 KB, 2168 KB free\r\n"
@@ -88,6 +88,15 @@ int main(int argc, char **argv) {
 		{ "musli.uf2", "dev_musli", "", "machdyne_werkzeug", 27, 0, 0, 0 },
 		{ "basic-old.uf2", "werkzeug", "", "", 120, "Machdyne BASIC without Toolbelt support", 0, 0 },
 	};
+	/* what they say about themselves (binary info); MicroPython: only features */
+	static const struct { const char *desc, *url, *feat; } says[] = {
+		{ "Programmer for MMODs, Sechs and CH32V003, and I2C, SPI, GPIO for machctl",
+		  "https://github.com/machdyne/machprog",
+		  "the machprog protocol over USB (HID)\nmachctl: I2C, SPI, 1-Wire, GPIO, ADC\n"
+		  "JTAG for openFPGALoader-style tools\n" },
+		{ "", "", "USB REPL\n" },
+		{ "", "", "" }, { "", "", "UART stdin / stdout\n" }, { "", "", "" },
+	};
 	int n = 5;
 	for (int i = 0; i < 14; i++) {
 		struct tb_app *p = &apps[i];
@@ -95,6 +104,7 @@ int main(int argc, char **argv) {
 			strcpy(p->file, a[i].file); strcpy(p->name, a[i].name); strcpy(p->version, a[i].ver);
 			strcpy(p->board, a[i].board); p->size = a[i].kb * 1024u; p->ok = !a[i].why; p->why = a[i].why;
 			p->data_off = a[i].doff; p->data_size = a[i].dsize;
+			strcpy(p->desc, says[i].desc); strcpy(p->url, says[i].url); strcpy(p->feat, says[i].feat);
 		} else {
 			sprintf(p->file, "tool%02d.uf2", i + 1); sprintf(p->name, "Tool %d", i + 1);
 			strcpy(p->version, "0.9"); strcpy(p->board, "machdyne_werkzeug"); p->size = 40000; p->ok = 1;
@@ -102,7 +112,7 @@ int main(int argc, char **argv) {
 	}
 	if (!strcmp(what, "scroll")) n = 14;
 	struct tb_menu m;
-	tb_menu_init(&m, apps, n, 1, 8000, 0, "Toolbelt 1.2 on Werkzeug    4 MB flash, 2168 KB free on the drive", out, 0);
+	tb_menu_init(&m, apps, n, 0, 8000, 0, "Toolbelt 1.4 on Werkzeug    4 MB flash, 2168 KB free on the drive", out, 0);
 	if (!strcmp(what, "live")) {
 		int ui = TB_UI_AUTO, theme = TB_THEME_MIDNIGHT;
 		static const char *const uis[] = { "plain", "full", "basic", "auto" };
@@ -111,15 +121,17 @@ int main(int argc, char **argv) {
 			for (int t = 0; t < TB_THEME_N; t++) if (!strcmp(argv[i], tb_menu_themes[t])) theme = t;
 		}
 		m.held = 0;
-		return live(&m, ui, theme, "1.2\tWerkzeug\t4 MB flash\t2168 KB free", info);
+		return live(&m, ui, theme, "1.4\tWerkzeug\t4 MB flash\t2168 KB free", info);
 	}
 	int theme = TB_THEME_MIDNIGHT;
 	for (int t = 0; argc > 2 && t < TB_THEME_N; t++) if (!strcmp(argv[2], tb_menu_themes[t])) theme = t;
 	tb_menu_ui(&m, !strcmp(what, "basic") ? TB_UI_BASIC : TB_UI_FULL, theme,
-	           "1.2\tWerkzeug\t4 MB flash\t2168 KB free");
+	           "1.4\tWerkzeug\t4 MB flash\t2168 KB free");
 	tb_menu_terminal(&m);
 	tb_menu_tick(&m, 2600);
 	if (!strcmp(what, "help")) { tb_menu_key(&m, '?'); tb_menu_tick(&m, 200); }
+	if (!strcmp(what, "about")) { tb_menu_key(&m, 27); tb_menu_key(&m, '['); tb_menu_key(&m, 'A'); tb_menu_key(&m, 'a'); tb_menu_tick(&m, 200); }
+	if (!strcmp(what, "machprog")) { tb_menu_key(&m, 27); tb_menu_key(&m, '['); tb_menu_key(&m, 'A'); }
 	if (!strcmp(what, "info")) { tb_menu_key(&m, 'i'); tb_menu_tick(&m, 200); tb_menu_page(&m, "Information (also in INFO.TXT on the drive)", info); }
 	if (!strcmp(what, "scroll")) { for (int i = 0; i < 12; i++) { tb_menu_key(&m, 27); tb_menu_key(&m, '['); tb_menu_key(&m, 'B'); } }
 	if (!strcmp(what, "bad")) { tb_menu_key(&m, 27); tb_menu_key(&m, '['); tb_menu_key(&m, 'B'); tb_menu_key(&m, 27); tb_menu_key(&m, '['); tb_menu_key(&m, 'B'); tb_menu_key(&m, 27); tb_menu_key(&m, '['); tb_menu_key(&m, 'B'); tb_menu_key(&m, '\r'); }

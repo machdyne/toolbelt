@@ -131,6 +131,12 @@ static void test_images(void) {
 		for (int k = 0; k < iu.ndata; k++)
 			printf("  data 0x%06X %u KB", (unsigned)iu.data[k].off, (unsigned)(iu.data[k].size / 1024));
 		printf("\n");
+		if (iu.desc[0] || iu.url[0] || iu.feat[0])
+			printf("    says: \"%s\" %s | %s\n", iu.desc, iu.url, iu.feat);
+		/* what they say about themselves: the SDK's feature lines */
+		if (!strcmp(images[i], "musli.uf2")) CHECK(!strcmp(iu.feat, "UART stdin / stdout\n"));
+		if (!strcmp(images[i], "micropython.uf2")) CHECK(strstr(iu.feat, "USB REPL\n") != 0);
+		if (!strcmp(images[i], "dirtyJtag.uf2")) CHECK(!iu.desc[0] && !iu.url[0] && !iu.feat[0]);
 		CHECK(tb_image_open(&ib, &fb, TB_KIND_BIN, tb_layout_4m.active, 0) == 0);
 		CHECK(ib.ok && ib.end == b.n && !strcmp(ib.name, iu.name) && ib.ndata == iu.ndata);
 		/* reading the image: the same through both */
@@ -511,6 +517,9 @@ static void test_vt(void) {
 	strcpy(apps[1].version, "v1.24.1");
 	strcpy(apps[1].board, "machdyne_werkzeug");
 	apps[1].data_off = 0x0A0000; apps[1].data_size = 384 * 1024;
+	strcpy(apps[1].desc, "Python for microcontrollers, with a REPL on the USB serial port");
+	strcpy(apps[1].url, "https://micropython.org");
+	strcpy(apps[1].feat, "USB stdin / stdout\nfiles: 384 KB in the flash, kept by Toolbelt when other apps run, which is a long line to wrap\n");
 	struct tb_menu m;
 
 	/* the screen: every cell painted, nothing past an edge, the jay's colours */
@@ -528,8 +537,9 @@ static void test_vt(void) {
 	CHECK(vt_count_bg(&vt, 5, 27) == 0 && vt_at(&vt, 5, 3)->fg == 27);
 	CHECK(row_has(7, "werkzeug.uf2") && row_has(7, "without Toolbelt") && vt_at(&vt, 7, 10)->fg == 240);
 	CHECK(row_has(16, "apps/micropython.uf2") && row_has(16, "(the default)"));
-	CHECK(row_has(17, "MicroPython") && row_has(17, "v1.24.1") && row_has(18, "machdyne_werkzeug"));
-	CHECK(row_has(19, "0x0A0000, 384 KB"));
+	CHECK(row_has(17, "Python for microcontrollers, with a REPL"));
+	CHECK(row_has(18, "MicroPython v1.24.1") && row_has(18, "Size  30 KB") && row_has(19, "machdyne_werkzeug"));
+	CHECK(row_has(19, "384 KB at 0x0A0000") && row_has(20, "A: about"));
 	CHECK(row_has(21, "Starting MicroPython in 8 s") && vt_count_bg(&vt, 21, 75) == 30);
 	CHECK(row_has(24, "Enter") && row_has(24, "default") && vt_at(&vt, 24, 80)->bg == 181);
 	CHECK(vt.cursor && vt.row == 22 && vt.col == 5);
@@ -591,6 +601,21 @@ static void test_vt(void) {
 	CHECK(row_has(24, "any other key") && !vt.cursor);
 	CHECK(vkeys(&m, "\r", 0) == TB_ACT_NONE && !m.page && row_has(5, "DirtyJTAG") && row_has(24, "rescan"));
 	CHECK(vt_unpainted(&vt) == 0);
+	/* about: what an app says it is (its binary info), as a page */
+	CHECK(vkeys(&m, "about 2\r", 0) == TB_ACT_NONE && m.page && row_has(3, "About MicroPython"));
+	CHECK(row_has(4, "Python for microcontrollers, with a REPL") && row_has(5, "https://micropython.org"));
+	CHECK(row_has(7, "- USB stdin / stdout") && row_has(8, "- files: 384 KB") && row_has(9, "x   which is a long line to wrap"));
+	CHECK(row_has(11, "Program  MicroPython v1.24.1") && row_has(12, "apps/micropython.uf2, 30 KB"));
+	CHECK(row_has(13, "Board    machdyne_werkzeug") && row_has(14, "0x0A0000, 384 KB: kept"));
+	CHECK(vkeys(&m, "\r", 0) == TB_ACT_NONE && !m.page);
+	CHECK(vkeys(&m, "about dirtyjtag\r", 0) == TB_ACT_NONE && row_has(3, "About DirtyJTAG"));
+	CHECK(row_has(4, "It does not say what it is") && row_has(10, "program description, URL and feature"));
+	CHECK(vkeys(&m, "\r", 0) == TB_ACT_NONE && !m.page);
+	CHECK(vkeys(&m, "about 9\r", 0) == TB_ACT_NONE && !m.page && row_has(22, "no such app"));
+	CHECK(vkeys(&m, "\033[B", 0) == TB_ACT_NONE && m.shown == 1);
+	CHECK(vkeys(&m, "a", 200) == TB_ACT_NONE && m.page && row_has(3, "About MicroPython"));
+	CHECK(vkeys(&m, "\r", 0) == TB_ACT_NONE && !m.page && vt_unpainted(&vt) == 0);
+	CHECK(vt.bad == 0);
 	/* a long page scrolls */
 	static char text[2048];
 	text[0] = 0;
@@ -742,6 +767,7 @@ static void test_vt(void) {
 	vt_menu(&m, apps, 4, 1, 0, TB_UI_PLAIN);
 	tb_menu_tick(&m, 1000);
 	keys(&m, "x\b?\r\033[A");
+	keys(&m, "about 2\r");
 	tb_menu_page(&m, "Information", "plain text\r\n");
 	tb_menu_message(&m, "default set", 0);
 	CHECK(!vt.esc_seen);
@@ -904,7 +930,7 @@ static void test_sys(const struct tb_layout *lay) {
 
 	/* INFO.TXT */
 	CHECK(tb_sys_write_info(&sys) == 0);
-	char info[2048];
+	static char info[TB_INFO_MAX];
 	tb_sys_info(&sys, info, sizeof info);
 	CHECK(strstr(info, "dirtyJtag.uf2") && strstr(info, "broken.uf2") && strstr(info, "cannot run"));
 	CHECK(tb_sys_write_info(&sys) == 0);       /* its free space changed with the first write */

@@ -21,6 +21,9 @@
 #define BI_ID_NAME      0x02031C86u
 #define BI_ID_VERSION   0x11A9BC3Au
 #define BI_ID_BOARD     0xB63CFFBBu
+#define BI_ID_URL       0x1856239Au
+#define BI_ID_DESC      0xB6A07C19u
+#define BI_ID_FEATURE   0xA1F4B453u
 
 #define MAX_IMAGE       (16u << 20)     /* the RP2040's flash window */
 
@@ -150,12 +153,15 @@ static void bi_string(const struct tb_image *im, uint32_t a, const struct bimap 
 	int64_t off = bi_addr(a, m, nm);
 	out[0] = 0;
 	if (off < 0) return;
-	char buf[64];
+	char buf[128];
 	if (tb_image_read(im, (uint32_t)off, buf, sizeof buf)) return;
 	int i;
+	/* one line of printable ASCII: a tab or a line break becomes a space */
 	for (i = 0; i < max - 1 && i < (int)sizeof buf && buf[i]; i++)
-		out[i] = (buf[i] >= 32 && buf[i] < 127) ? buf[i] : '?';
+		out[i] = (buf[i] >= 32 && buf[i] < 127) ? buf[i] :
+		         (buf[i] == '\t' || buf[i] == '\n' || buf[i] == '\r') ? ' ' : '?';
 	out[i] = 0;
+	while (i > 0 && out[i - 1] == ' ') out[--i] = 0;
 }
 
 static void binary_info(struct tb_image *im) {
@@ -192,6 +198,15 @@ static void binary_info(struct tb_image *im) {
 			if (id == BI_ID_NAME) bi_string(im, str, m, nm, im->name, sizeof im->name);
 			else if (id == BI_ID_VERSION) bi_string(im, str, m, nm, im->version, sizeof im->version);
 			else if (id == BI_ID_BOARD) bi_string(im, str, m, nm, im->board, sizeof im->board);
+			else if (id == BI_ID_DESC) bi_string(im, str, m, nm, im->desc, sizeof im->desc);
+			else if (id == BI_ID_URL) bi_string(im, str, m, nm, im->url, sizeof im->url);
+			else if (id == BI_ID_FEATURE) {
+				/* any number of them: as many whole lines as fit */
+				char f[TB_DESC_MAX];
+				bi_string(im, str, m, nm, f, sizeof f);
+				size_t n = strlen(im->feat), k = strlen(f);
+				if (k && n + k + 2 <= sizeof im->feat) { memcpy(im->feat + n, f, k); im->feat[n + k] = '\n'; im->feat[n + k + 1] = 0; }
+			}
 		} else if (type == BI_BLOCK_DEVICE && im->ndata < TB_MAX_AREAS) {
 			uint32_t addr = le32(ent + 8), size = le32(ent + 12);
 			if (addr >= TB_XIP_BASE && size) {

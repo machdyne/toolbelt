@@ -133,6 +133,10 @@ void tb_menu_draw(struct tb_menu *m) {
 			snprintf(s, sizeof s, "  %2d  %-28.28s %s\r\n", i + 1, a->file,
 			         a->why ? a->why : "cannot run");
 		say(m, s);
+		if (a->desc[0]) {
+			snprintf(s, sizeof s, "      %.72s\r\n", a->desc);
+			say(m, s);
+		}
 	}
 	if (m->held) say(m, "> ");
 	m->last_s = -1;
@@ -280,6 +284,7 @@ static const char help[] =
 	"  l             the list again\r\n"
 	"  r             read apps/ again (after copying files)\r\n"
 	"  i             information\r\n"
+	"  a 3, a NAME   about an app: what it says it is\r\n"
 	"  b             the RP2040 bootloader (its own USB drive)\r\n"
 	"  ui full       the full screen (ui basic: 16 colours; ui plain: this)\r\n"
 	"  BOOTSEL       next app; held 2 s: start it and make it the default\r\n"
@@ -292,6 +297,7 @@ static const char help_full[] =
 	"                1 then Enter starts app 1)\r\n"
 	"D               make the chosen app the default (marked *)\r\n"
 	"R               read apps/ again, after copying files to the drive\r\n"
+	"A               about the chosen app: what it is, how to use it\r\n"
 	"I               information: the flash, the drive, the settings\r\n"
 	"B               the RP2040 bootloader (its own USB drive, RPI-RP2)\r\n"
 	"L, Ctrl-L       draw the screen again\r\n"
@@ -317,6 +323,63 @@ static int app_arg(struct tb_menu *m, const char *arg) {
 		return -1;
 	}
 	return i;
+}
+
+/* ---- about an app: what its binary info says ------------------------------ */
+
+/* text, wrapped at w columns: the first line after `first`, the others
+ * under it */
+static void wrap(char *out, size_t max, size_t *n, const char *text, const char *first, int w) {
+	const char *p = text;
+	int indent = (int)strlen(first);
+	for (int line = 0; *p; line++) {
+		int len = (int)strlen(p), cut = len;
+		if (len > w) {
+			for (cut = w; cut > 0 && p[cut] != ' '; cut--) ;
+			if (!cut) cut = w;
+		}
+		if (*n < max) *n += (size_t)snprintf(out + *n, max - *n, "%s%*s%.*s\r\n",
+		                                      line ? "" : first, line ? indent : 0, "", cut, p);
+		p += cut;
+		while (*p == ' ') p++;
+	}
+}
+
+static void about(struct tb_menu *m, int i) {
+	const struct tb_app *a = &m->apps[i];
+	char *o = m->about;
+	size_t max = sizeof m->about, n = 0;
+#define ADD(...) do { if (n < max) n += (size_t)snprintf(o + n, max - n, __VA_ARGS__); } while (0)
+	o[0] = 0;
+	if (a->desc[0]) wrap(o, max, &n, a->desc, "", 72);
+	else ADD("It does not say what it is.\r\n");
+	if (a->url[0]) wrap(o, max, &n, a->url, "", 72);
+	if (a->feat[0]) {
+		ADD("\r\n");
+		for (const char *f = a->feat; *f; ) {
+			const char *e = strchr(f, '\n');
+			char line[100];
+			int k = e ? (int)(e - f) : (int)strlen(f);
+			snprintf(line, sizeof line, "%.*s", k, f);
+			wrap(o, max, &n, line, "- ", 70);
+			f += k + (e != 0);
+		}
+	}
+	ADD("\r\n");
+	ADD("Program  %s%s%s\r\n", a->name, a->version[0] ? " " : "", a->version);
+	ADD("File     apps/%s, %lu KB%s\r\n", a->file, (unsigned long)((a->size + 1023) / 1024),
+	    i == m->deflt ? " (the default)" : "");
+	if (a->board[0]) ADD("Board    %s\r\n", a->board);
+	if (a->data_size)
+		ADD("Data     0x%06lX, %lu KB: kept on the drive while other apps run\r\n",
+		    (unsigned long)a->data_off, (unsigned long)(a->data_size / 1024));
+	if (!a->ok) ADD("Cannot run: %s\r\n", a->why ? a->why : "not an app for this board");
+	if (!a->desc[0] && !a->url[0] && !a->feat[0])
+		ADD("\r\nAn app tells Toolbelt what it is in its own .uf2: the Pico SDK's\r\n"
+		    "program description, URL and feature lines (docs/apps.md).\r\n");
+#undef ADD
+	snprintf(m->about_title, sizeof m->about_title, "About %.40s", a->name);
+	tb_menu_page(m, m->about_title, m->about);
 }
 
 static enum tb_action command(struct tb_menu *m, char *cmd) {
@@ -364,6 +427,14 @@ static enum tb_action command(struct tb_menu *m, char *cmd) {
 	}
 	if (ieq(cmd, "rescan") || ieq(cmd, "r")) return TB_ACT_RESCAN;
 	if (ieq(cmd, "info") || ieq(cmd, "i")) return TB_ACT_INFO;
+	if (ieq(cmd, "about") || ieq(cmd, "a")) {
+		char *end;
+		long k = strtol(arg, &end, 10);
+		i = !*arg ? m->shown : (!*end) ? (int)k - 1 : tb_menu_find(m, arg);
+		if (i < 0 || i >= m->napps) { say(m, *arg ? "no such app\r\n" : "no app chosen\r\n"); return TB_ACT_NONE; }
+		about(m, i);
+		return TB_ACT_NONE;
+	}
 	if (ieq(cmd, "ui")) {
 		/* the look, for this session (CONFIG.TXT's ui = ... for good) */
 		int ui = ieq(arg, "full") ? TB_UI_FULL : ieq(arg, "basic") ? TB_UI_BASIC :
@@ -420,7 +491,7 @@ static int all_digits(const char *s, int n) {
 	return 1;
 }
 
-static int is_hotkey(int c) { return c < 128 && c && strchr("dDrRiIbBhHlL?", c); }
+static int is_hotkey(int c) { return c < 128 && c && strchr("dDrRiIaAbBhHlL?", c); }
 
 static enum tb_action hotkey(struct tb_menu *m, int c) {
 	char cmd[8] = { (char)c, 0 };

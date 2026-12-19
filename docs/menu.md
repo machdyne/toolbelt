@@ -20,10 +20,11 @@ in blue, the chosen app's details, the countdown bar, the keys](menu.png)
 
 From the top: the version, the board, the flash and the free space on the
 drive; the apps in `apps/` (`*` marks the default; an app that
-cannot run is greyed, with the reason); the chosen app's details (its
-program name and version, the board it was built for, its size, its data
-area); the countdown; a line for messages; a line for typed commands; the
-keys.
+cannot run is greyed, with the reason); the chosen app's details: what it
+says it is, if it does ("Saying what an app is" in [apps.md](apps.md); `A`
+shows the rest), its program name and version, the board it was built for,
+its size, its data area; the countdown; a line for messages; a line for
+typed commands; the keys.
 
 It needs a terminal of at least 80 columns and 24 rows. Ten apps show at
 once; with more, the list scrolls and its border says how many are above
@@ -40,6 +41,7 @@ and below.
 | `d` | make the chosen app the default (`*`), kept until `CONFIG.TXT` changes |
 | `r` | read `apps/` again, after copying files to the drive |
 | `i` | information: the flash and its JEDEC ID, the drive, the app in the active area, the settings (also in `INFO.TXT`) |
+| `a` | about the chosen app: its description, URL and feature lines, from its own `.uf2` |
 | `b` | the RP2040's own bootloader: its RPI-RP2 drive comes up |
 | `?`, `h` | help |
 | `l`, Ctrl-L | draw the screen again (after resizing, or if something else wrote to the terminal) |
@@ -68,6 +70,7 @@ The menu also takes commands, ended by Enter, as Toolbelt 1.0 did:
 | `default NAME`, `d NAME` | make it the default |
 | `rescan`, `r` | read `apps/` again |
 | `info`, `i` | the information page |
+| `about NAME`, `a NAME` | an app's about page (no NAME: the chosen app) |
 | `bootloader`, `b` | the RP2040 bootloader |
 | `list`, `l` | draw the menu again |
 | `help`, `h`, `?` | help |

@@ -135,20 +135,23 @@ static void draw_detail(struct tb_menu *m) {
 		box_text(m, 18, C_BODY, s);
 		box_text(m, 19, C_DIM, "Fix it or remove it on the drive, then press R.");
 	} else {
-		char size[16];
+		char size[16], pv[64], data[32];
 		kb(size, sizeof size, a->size);
-		snprintf(s, sizeof s, "Program  %-34.34s Version  %s", a->name, a->version[0] ? a->version : "-");
-		box_text(m, 17, C_BODY, s);
-		snprintf(s, sizeof s, "Board    %-34.34s Size     %s", a->board[0] ? a->board : "-", size);
+		/* what it says it is (binary info), then the facts */
+		if (a->desc[0]) box_text(m, 17, C_HEAD, a->desc);
+		else box_text(m, 17, C_DIM, "It does not say what it is (A: what it does say).");
+		snprintf(pv, sizeof pv, "%s%s%s", a->name, a->version[0] ? " " : "", a->version);
+		snprintf(s, sizeof s, "Program  %-36.36s Size  %s", pv, size);
 		box_text(m, 18, C_BODY, s);
 		if (a->data_size)
-			snprintf(s, sizeof s, "Data     0x%06lX, %lu KB: kept on the drive while other apps run",
-			         (unsigned long)a->data_off, (unsigned long)(a->data_size / 1024));
+			snprintf(data, sizeof data, "%lu KB at 0x%06lX", (unsigned long)(a->data_size / 1024),
+			         (unsigned long)a->data_off);
 		else
-			snprintf(s, sizeof s, "Data     none declared");
+			snprintf(data, sizeof data, "none");
+		snprintf(s, sizeof s, "Board    %-36.36s Data  %s", a->board[0] ? a->board : "-", data);
 		box_text(m, 19, C_BODY, s);
 	}
-	box_bottom(m, 20, 0);
+	box_bottom(m, 20, a->ok ? "A: about" : 0);
 }
 
 int tb_menu_vt_bar(const struct tb_menu *m) {

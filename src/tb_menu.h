@@ -14,6 +14,7 @@
  *   list, l            the menu again
  *   rescan, r          read apps/ again (after copying files)
  *   info, i            versions, the flash, the drive, the active app
+ *   about, a [NAME]    what an app says it is (its binary info)
  *   bootloader, b      the RP2040's own bootloader (its USB drive)
  *   help, h, ?         this
  *
@@ -27,8 +28,9 @@
  *   Enter                              start the chosen app
  *   1..9                               start that app at once (with 10 or
  *                                      more apps, 1 waits for a second digit)
- *   d r i b h ? l                      at once, on an empty line: default,
- *                                      rescan, info, bootloader, help, redraw
+ *   d r i a b h ? l                    at once, on an empty line: default,
+ *                                      rescan, info, about, bootloader,
+ *                                      help, redraw
  *   Esc                                clear the line; leave a page
  *
  * The typed commands above still work: letters that come in a burst (a
@@ -52,6 +54,9 @@ struct tb_app {
 	const char *why;        /* if not ok */
 	char board[24];         /* the board it was built for (binary info), or "" */
 	uint32_t data_off, data_size;   /* its own flash data (size 0: none) */
+	char desc[96];          /* what it says it is (binary info), or "" */
+	char url[96];
+	char feat[400];         /* its feature lines, each ended by '\n' */
 };
 
 enum tb_action {
@@ -121,7 +126,9 @@ struct tb_menu {
 	int prev;               /* the last key (CR LF is one Enter) */
 	char msg[100];
 	int msg_err;
-	const char *page_title, *page;  /* a page over the list (help, info) */
+	const char *page_title, *page;  /* a page over the list (help, info, about) */
+	char about[1600];       /* the about page's text */
+	char about_title[80];
 	int page_top;
 	int bar;                /* countdown cells shown */
 	unsigned dirty;

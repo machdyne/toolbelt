@@ -209,6 +209,7 @@ int tb_sys_scan(struct tb_sys *s) {
 		struct tb_file tf;
 		struct tb_image im;
 		s->app_data[i].off = s->app_data[i].size = 0;
+		a->desc[0] = a->url[0] = a->feat[0] = 0;
 		if (open_image(s, a->file, &f, &tf, &im)) {
 			stem(a->file, a->name, sizeof a->name);
 			a->ok = 0;
@@ -223,6 +224,9 @@ int tb_sys_scan(struct tb_sys *s) {
 		a->ok = im.ok;
 		a->why = im.why;
 		snprintf(a->board, sizeof a->board, "%s", im.board);
+		snprintf(a->desc, sizeof a->desc, "%s", im.desc);
+		snprintf(a->url, sizeof a->url, "%s", im.url);
+		snprintf(a->feat, sizeof a->feat, "%s", im.feat);
 		if (im.ndata) {
 			s->app_data[i] = im.data[0];
 			a->data_off = im.data[0].off;
@@ -443,13 +447,21 @@ void tb_sys_info(struct tb_sys *s, char *out, uint32_t max) {
 		} else {
 			ADD("  %-24s cannot run: %s\r\n", a->file, a->why);
 		}
+		if (a->desc[0]) ADD("  %-24s %s\r\n", "", a->desc);
+		if (a->url[0]) ADD("  %-24s %s\r\n", "", a->url);
+		for (const char *f = a->feat; *f; ) {
+			const char *e = strchr(f, '\n');
+			int k = e ? (int)(e - f) : (int)strlen(f);
+			ADD("  %-24s - %.*s\r\n", "", k, f);
+			f += k + (e != 0);
+		}
 	}
 	if (s->err[0]) ADD("\r\nlast error: %s\r\n", s->err);
 #undef ADD
 }
 
 int tb_sys_write_info(struct tb_sys *s) {
-	static char text[2048], old[2048];
+	static char text[TB_INFO_MAX], old[TB_INFO_MAX];
 	if (s->shared) return 0;
 	tb_sys_info(s, text, sizeof text);
 	uint32_t len = (uint32_t)strlen(text);
