@@ -285,7 +285,7 @@ static const char help[] =
 	"  r             read apps/ again (after copying files)\r\n"
 	"  i             information\r\n"
 	"  a 3, a NAME   about an app: what it says it is\r\n"
-	"  b             the RP2040 bootloader (its own USB drive)\r\n"
+	"  b             the chip's bootloader (its own USB drive)\r\n"
 	"  ui full       the full screen (ui basic: 16 colours; ui plain: this)\r\n"
 	"  BOOTSEL       next app; held 2 s: start it and make it the default\r\n"
 	"  RESET twice   this menu, held open\r\n";
@@ -299,7 +299,7 @@ static const char help_full[] =
 	"R               read apps/ again, after copying files to the drive\r\n"
 	"A               about the chosen app: what it is, how to use it\r\n"
 	"I               information: the flash, the drive, the settings\r\n"
-	"B               the RP2040 bootloader (its own USB drive, RPI-RP2)\r\n"
+	"B               the chip's bootloader (its USB drive: RPI-RP2, RP2350)\r\n"
 	"L, Ctrl-L       draw the screen again\r\n"
 	"?, H            this page\r\n"
 	":start NAME     a typed command (also :default NAME, :help ...)\r\n"

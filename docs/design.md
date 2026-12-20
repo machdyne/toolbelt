@@ -2,8 +2,9 @@
 
 ## The problem
 
-The RP2040 runs code straight from flash (XIP), at the address it was linked
-for, and nearly every app is linked for the start of the flash. A `.uf2`
+The RP2040 and the RP2350 run code straight from flash (XIP), at the
+address it was linked for, and nearly every app is linked for the start of
+the flash. A `.uf2`
 says where each 256-byte block goes, not which code refers to which
 address, so an app cannot be moved. Toolbelt therefore runs every app where
 it was built to run, at the start of the flash, and keeps the apps
@@ -46,8 +47,10 @@ Toolbelt never erases or writes its own area.
 2. writes that Toolbelt at the top of the flash, and verifies it;
 3. writes Toolbelt's state: no app in the active area (a default chosen
    earlier is kept);
-4. last, from RAM: Toolbelt's flash set-up code over the first 256 bytes of
-   the flash, where the installer itself runs from;
+4. last, from RAM: over the first sector of the flash, where the installer
+   itself runs from, what enters Toolbelt: on the RP2040 Toolbelt's flash
+   set-up code, on the RP2350 a boot block naming Toolbelt's entry table
+   (below, "The RP2350");
 5. restarts.
 
 The drive is not touched: an existing one, with its apps and settings, is
@@ -76,10 +79,54 @@ for the menu) and a mark in RAM (RESET twice), and decides
 - **the menu**: everything else. Toolbelt's runtime starts, the drive is
   mounted, the menu runs.
 
+## The RP2350
+
+The RP2350 has no boot2. Its boot ROM looks in the first 4 KB of the flash
+for a block (a marker, items, a link, an end marker), follows the links
+round the loop of blocks back to the first, and boots the **last valid
+IMAGE_DEF** in the loop (in the boot ROM's source,
+[pico-bootrom-rp2350](https://github.com/raspberrypi/pico-bootrom-rp2350),
+`varm_flash_boot.c`; the same rule lets picotool seal or sign an image by
+adding a block). An IMAGE_DEF may name a VECTOR_TABLE: the boot ROM then
+takes the stack pointer and start address from that table, sets VTOR to it,
+the stack limit to 0, and jumps. A Pico SDK app has a loop of two blocks:
+an IMAGE_DEF near its start (at 0x138) and an end block at its very end.
+
+So Toolbelt copies an app exactly as built and adds one block of its own
+(28 bytes, `src/tb_rp2350.c`) right after it: an IMAGE_DEF ("executable,
+Arm, RP2350") whose VECTOR_TABLE is **Toolbelt's entry table**, linking back
+to the app's first block. The app's last block, which linked back to the
+first, links to Toolbelt's instead: four bytes of the app change. The boot
+ROM now enters Toolbelt's early entry; if the app is to start, the early
+entry does what the boot ROM would have done with the app's own IMAGE_DEF
+(VTOR and the stack from the app's vector table at 0x10000000, the stack
+limit 0) and jumps. The app runs where it was built to run, unmapped: its
+flash addresses, its data areas and its flash routines are as without
+Toolbelt.
+
+The entry table is at the start of Toolbelt's area (flash − 128 KB), the
+same for every Toolbelt version, so an app copied by one Toolbelt still
+boots after an update; Toolbelt's own vector table follows 512 bytes in,
+as the Cortex-M33 needs it aligned (`src/toolbelt_rp2350.ld.in`).
+
+While Toolbelt copies an app, the app's blocks are spread over the image,
+so sector 0 first gets a block of Toolbelt's alone (a loop of one, the
+installer's too), and the app's first sector comes last, as on the
+RP2040. A power cut can stop the board booting only during those two
+sector-0 writes, one erase and one write each; the drive and Toolbelt are
+never touched, and the BOOTSEL drive (and the installer) always recover it.
+
+Toolbelt says why it cannot start an RP2350 app (`src/tb_rp2350.c`): built
+for the RISC-V cores, or for the RP2040; hashed or signed (its blocks cannot
+change); loaded into RAM by the boot ROM (a load map); carrying a partition
+table; starting somewhere other than its vector table; its blocks not
+forming a loop inside the image.
+
 ## Copying an app
 
 Starting another app copies its file into the active area, exactly as
-built except its first 256 bytes (Toolbelt's boot2), then restarts into it.
+built except its first 256 bytes (Toolbelt's boot2; on the RP2350 its last
+boot block's link, and Toolbelt's block after it), then restarts into it.
 
 - Sectors are assembled in RAM and written once; a sector that already holds
   what it should is not erased again. Starting the same app as last time
@@ -148,7 +195,8 @@ briefly releasing the line and reading its level, about every 20 ms.
 |---|---|
 | `src/tb_layout.h` | the flash layout rule |
 | `src/tb_board.h` | what Toolbelt knows about a board (from `boards/NAME.cmake`) |
-| `src/tb_image.c` | reading an app's `.uf2` or `.bin`, its binary info, the checks |
+| `src/tb_image.c` | reading an app's `.uf2` or `.bin`, its binary info, the checks (for the board's chip) |
+| `src/tb_rp2350.c` | the RP2350's boot blocks: an app's loop, Toolbelt's block in it |
 | `src/tb_copy.c` | copying an image into the active area |
 | `src/tb_disk.c` | the drive's 512-byte sectors on flash, with the 4 KB write cache |
 | `src/tb_sys.c`, `diskio.c` | the drive on FatFs: making it, `CONFIG.TXT`, `apps/`, switching, keep-data, `INFO.TXT` |
@@ -158,8 +206,9 @@ briefly releasing the line and reading its level, about every 20 ms.
 | `src/tb_menu_vt.c` | the full-screen menu's layout |
 | `lib/tbui/` | the terminal side: colours, themes, lines, boxes, keys, `ui = auto` (shared with Toolbench) |
 | `src/tb_boot.c`, `tb_early.c` | the decision at a reset, and the entry before the C runtime |
-| `src/main.c`, `usb.c`, `tb_flash_rp2040.c` | the firmware: the loop, LEDs, BOOTSEL, USB serial and drive, flash |
-| `boot2/` | Toolbelt's boot2 (the SDK's, with another jump) |
+| `src/main.c`, `usb.c`, `tb_flash_rp2040.c` | the firmware: the loop, LEDs, BOOTSEL, USB serial and drive, flash (both chips) |
+| `src/toolbelt.ld.in`, `toolbelt_rp2350.ld.in` | Toolbelt linked at the top of the flash, its entry table first |
+| `boot2/` | Toolbelt's boot2 on the RP2040 (the SDK's, with another jump) |
 | `installer/` | `toolbelt-BOARD.uf2` |
 | `boards/` | one file per board |
 

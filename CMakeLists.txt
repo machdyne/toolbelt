@@ -1,10 +1,11 @@
-# Toolbelt: a boot manager for RP2040 boards (README.md, docs/).
+# Toolbelt: a boot manager for RP2040 and RP2350 boards (README.md, docs/).
 #
 #   cmake -B build -DTB_BOARD=werkzeug && make -C build      (or pico, ...)
 #
 # builds, for the board in boards/TB_BOARD.cmake:
 #   toolbelt-BOARD.uf2         the installer: drop it on the RP2040's own drive
-#                              (BOOTSEL held while plugging in or pressing RESET);
+#                              (BOOTSEL held while plugging in or pressing RESET:
+#                              the RPI-RP2 drive, or RP2350);
 #                              it installs the Toolbelt that fits the board's
 #                              flash and restarts into it
 #   toolbelt-BOARD-NM.uf2      Toolbelt alone for an N MB flash, linked at its
@@ -31,8 +32,17 @@ set(TB_LED_MENU_ACTIVE_LOW 0)
 set(TB_LED_BUSY -1)
 set(TB_LED_BUSY_ACTIVE_LOW 0)
 set(TB_BUTTON 1)
+set(TB_PICO_PLATFORM rp2040)
 include(${TB_BOARD_FILE})
-foreach(v TB_BOARD_NAME TB_PICO_BOARD TB_BOOT2 TB_FLASH_SIZES)
+# the chip: rp2040 (with the board's flash set-up code, TB_BOOT2), or
+# rp2350-arm-s (the RP2350's Arm cores; no boot2: src/tb_rp2350.h)
+set(_req TB_BOARD_NAME TB_PICO_BOARD TB_FLASH_SIZES)
+if (TB_PICO_PLATFORM STREQUAL "rp2040")
+	list(APPEND _req TB_BOOT2)
+elseif (NOT TB_PICO_PLATFORM STREQUAL "rp2350-arm-s")
+	message(FATAL_ERROR "boards/${TB_BOARD}.cmake: TB_PICO_PLATFORM ${TB_PICO_PLATFORM}: rp2040 or rp2350-arm-s")
+endif()
+foreach(v ${_req})
 	if (NOT DEFINED ${v})
 		message(FATAL_ERROR "boards/${TB_BOARD}.cmake does not set ${v}")
 	endif()
@@ -43,7 +53,7 @@ if (_l GREATER 11)
 endif()
 
 # the version: here only (the release workflow checks a tag v1.2 against it)
-set(TB_VERSION 1.4)
+set(TB_VERSION 1.5)
 # USB bcdDevice 0x1Mmm for Toolbelt M.mm: Toolbelt shares Machdyne's USB ID
 # with Müsli (2E8A:1025, bcdDevice below 0x1000); this tells them apart
 string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _v "${TB_VERSION}")
@@ -53,6 +63,7 @@ set(TB_URL "https://github.com/machdyne/toolbelt")
 # The SDK's board file (boards/sdk/ first: boards Toolbelt adds itself)
 list(APPEND PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/boards/sdk)
 set(PICO_BOARD ${TB_PICO_BOARD} CACHE STRING "Board type" FORCE)
+set(PICO_PLATFORM ${TB_PICO_PLATFORM} CACHE STRING "the chip" FORCE)
 # The SDK's flash routines refuse (hard_assert) any write beyond
 # PICO_FLASH_SIZE_BYTES, and board files say the smallest size (Werkzeug: 1
 # MB). Toolbelt and its installer write up to the top of the largest flash
@@ -85,13 +96,15 @@ set(TB_BOARD_DEFS
 	TB_LED_BUSY=${TB_LED_BUSY} TB_LED_BUSY_ACTIVE_LOW=${TB_LED_BUSY_ACTIVE_LOW}
 	TB_BUTTON=${TB_BUTTON} TB_VERSION="${TB_VERSION}" TB_USB_BCD=${TB_USB_BCD})
 
-set(TB_BOOT2_SRC ${PICO_SDK_PATH}/src/rp2040/boot_stage2/${TB_BOOT2}.S)
-if (NOT EXISTS ${TB_BOOT2_SRC})
-	message(FATAL_ERROR "TB_BOOT2: no ${TB_BOOT2}.S in the SDK's src/rp2040/boot_stage2/")
+if (PICO_RP2040)
+	set(TB_BOOT2_SRC ${PICO_SDK_PATH}/src/rp2040/boot_stage2/${TB_BOOT2}.S)
+	if (NOT EXISTS ${TB_BOOT2_SRC})
+		message(FATAL_ERROR "TB_BOOT2: no ${TB_BOOT2}.S in the SDK's src/rp2040/boot_stage2/")
+	endif()
 endif()
 
 set(TB_CORE
-	${TB}/src/tb_crc.c ${TB}/src/tb_image.c ${TB}/src/tb_copy.c ${TB}/src/tb_disk.c
+	${TB}/src/tb_crc.c ${TB}/src/tb_image.c ${TB}/src/tb_rp2350.c ${TB}/src/tb_copy.c ${TB}/src/tb_disk.c
 	${TB}/src/tb_state.c ${TB}/src/tb_config.c ${TB}/src/tb_menu.c ${TB}/src/tb_menu_vt.c ${TB}/lib/tbui/tbui.c ${TB}/src/tb_boot.c
 	${TB}/src/tb_sys.c ${TB}/src/diskio.c)
 
@@ -99,26 +112,33 @@ add_library(tb_fatfs STATIC ${TB}/fatfs/ff.c ${TB}/fatfs/ffunicode.c)
 target_include_directories(tb_fatfs PUBLIC ${TB}/fatfs ${TB}/src ${TB}/lib/tbui)
 target_compile_options(tb_fatfs PRIVATE -w)
 
-# Toolbelt for one flash size: its flash set-up code (the board's boot2
-# with the exit of boot2/), and Toolbelt linked at the top of the flash.
+# Toolbelt for one flash size, linked at the top of the flash; on the
+# RP2040 with its flash set-up code (the board's boot2 with the exit of
+# boot2/), on the RP2350 with its entry table there (src/tb_rp2350.h).
 function(toolbelt_variant MB)
 	set(NAME toolbelt-${TB_BOARD}-${MB}m)
 	math(EXPR FLASH "${MB} * 1048576")
 	math(EXPR ORIGIN "0x10000000 + ${FLASH} - 0x20000" OUTPUT_FORMAT HEXADECIMAL)
-	set(B2 ${NAME}_boot2)
-	pico_define_boot_stage2(${B2} ${TB_BOOT2_SRC})
-	target_include_directories(${B2} BEFORE PRIVATE ${TB}/boot2)
-	target_compile_definitions(${B2} PRIVATE TB_ENTRY=${ORIGIN})
-	set(B2H ${CMAKE_CURRENT_BINARY_DIR}/${NAME}/tb_boot2.h)
-	add_custom_command(OUTPUT ${B2H}
-		DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/${B2}.bin ${TB}/tools/bin2c.py
-		COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${NAME}
-		COMMAND ${TB_BIN2C} --boot2 ${CMAKE_CURRENT_BINARY_DIR}/${B2}.bin ${B2H} tb_boot2
-		VERBATIM)
+	set(B2H "")
+	if (PICO_RP2040)
+		set(B2 ${NAME}_boot2)
+		pico_define_boot_stage2(${B2} ${TB_BOOT2_SRC})
+		target_include_directories(${B2} BEFORE PRIVATE ${TB}/boot2)
+		target_compile_definitions(${B2} PRIVATE TB_ENTRY=${ORIGIN})
+		set(B2H ${CMAKE_CURRENT_BINARY_DIR}/${NAME}/tb_boot2.h)
+		add_custom_command(OUTPUT ${B2H}
+			DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/${B2}.bin ${TB}/tools/bin2c.py
+			COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${NAME}
+			COMMAND ${TB_BIN2C} --boot2 ${CMAKE_CURRENT_BINARY_DIR}/${B2}.bin ${B2H} tb_boot2
+			VERBATIM)
+		set(LD_IN ${TB}/src/toolbelt.ld.in)
+	else()
+		set(LD_IN ${TB}/src/toolbelt_rp2350.ld.in)
+	endif()
 
 	set(TB_ORIGIN ${ORIGIN})
 	set(TB_LENGTH 0x1F000)
-	configure_file(${TB}/src/toolbelt.ld.in ${CMAKE_CURRENT_BINARY_DIR}/${NAME}.ld @ONLY)
+	configure_file(${LD_IN} ${CMAKE_CURRENT_BINARY_DIR}/${NAME}.ld @ONLY)
 
 	add_executable(${NAME}
 		${TB}/src/main.c ${TB}/src/usb.c ${TB}/src/tb_early.c ${TB}/src/tb_flash_rp2040.c
@@ -156,13 +176,21 @@ set(_tab "")
 foreach(mb ${TB_FLASH_SIZES})
 	toolbelt_variant(${mb})
 	set(V toolbelt-${TB_BOARD}-${mb}m)
-	list(APPEND INST_DEPS ${V} ${CMAKE_CURRENT_BINARY_DIR}/${V}_boot2.bin)
-	list(APPEND INST_GEN ${INST}/tb${mb}m.h ${INST}/b${mb}m.h)
+	list(APPEND INST_DEPS ${V})
+	list(APPEND INST_GEN ${INST}/tb${mb}m.h)
 	list(APPEND INST_CMDS
-		COMMAND ${TB_BIN2C} --pad 4096 ${CMAKE_CURRENT_BINARY_DIR}/${V}.bin ${INST}/tb${mb}m.h tb_image_${mb}m
-		COMMAND ${TB_BIN2C} --boot2 ${CMAKE_CURRENT_BINARY_DIR}/${V}_boot2.bin ${INST}/b${mb}m.h tb_boot2_${mb}m)
-	string(APPEND _inc "#include \"tb${mb}m.h\"\n#include \"b${mb}m.h\"\n")
-	string(APPEND _tab "\t{ ${mb}u << 20, tb_image_${mb}m, sizeof tb_image_${mb}m, tb_boot2_${mb}m },\n")
+		COMMAND ${TB_BIN2C} --pad 4096 ${CMAKE_CURRENT_BINARY_DIR}/${V}.bin ${INST}/tb${mb}m.h tb_image_${mb}m)
+	string(APPEND _inc "#include \"tb${mb}m.h\"\n")
+	if (PICO_RP2040)
+		list(APPEND INST_DEPS ${CMAKE_CURRENT_BINARY_DIR}/${V}_boot2.bin)
+		list(APPEND INST_GEN ${INST}/b${mb}m.h)
+		list(APPEND INST_CMDS
+			COMMAND ${TB_BIN2C} --boot2 ${CMAKE_CURRENT_BINARY_DIR}/${V}_boot2.bin ${INST}/b${mb}m.h tb_boot2_${mb}m)
+		string(APPEND _inc "#include \"b${mb}m.h\"\n")
+		string(APPEND _tab "\t{ ${mb}u << 20, tb_image_${mb}m, sizeof tb_image_${mb}m, tb_boot2_${mb}m },\n")
+	else()
+		string(APPEND _tab "\t{ ${mb}u << 20, tb_image_${mb}m, sizeof tb_image_${mb}m, 0 },\n")
+	endif()
 endforeach()
 file(WRITE ${INST_H} "/* generated by CMakeLists.txt: the Toolbelt builds in the installer */\n${_inc}\nstatic const struct tb_payload tb_payload[] = {\n${_tab}};\n")
 add_custom_command(OUTPUT ${INST_GEN} DEPENDS ${INST_DEPS} ${INST_CMDS} VERBATIM)

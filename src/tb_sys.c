@@ -127,13 +127,13 @@ static void read_config(struct tb_sys *s) {
 }
 
 int tb_sys_init(struct tb_sys *s, const struct tb_layout *lay, const struct tb_flash *fl,
-                const uint8_t *boot2) {
+                const struct tb_hook *hook) {
 	uint32_t jedec = s->jedec;
 	memset(s, 0, sizeof *s);
 	s->jedec = jedec;
 	s->lay = lay;
 	s->fl = fl;
-	s->boot2 = boot2;
+	s->hook = *hook;
 	s->deflt = -1;
 	tb_sys_disk_owner = s;
 	tb_disk_init(&s->disk, fl, lay->drive_off, lay->drive_size);
@@ -364,7 +364,7 @@ int tb_sys_prepare(struct tb_sys *s, int i) {
 	s->state_ok = 1;
 
 	struct tb_copied c;
-	int r = tb_copy(&im, s->fl, s->boot2, s->sec, &c);
+	int r = tb_copy(&im, s->fl, &s->hook, s->sec, &c);
 	f_close(&f);
 	if (r) return fail(s, a->file, "copying it into the active area failed");
 

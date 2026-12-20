@@ -1,5 +1,22 @@
 # Changes
 
+## 1.5 (2026-12)
+
+- **The RP2350**: the Raspberry Pi Pico 2 and Pico 2 W (`toolbelt-pico2.uf2`,
+  `toolbelt-pico2_w.uf2`), and any RP2350 board (`TB_PICO_PLATFORM
+  rp2350-arm-s` in its board file). The same layout, the same drive, the
+  same menu and the same rules for apps as on the RP2040: an app runs at
+  the start of the flash exactly as built, so apps that keep data in flash
+  (MicroPython, Machdyne BASIC) work unchanged. The RP2350 has no boot2:
+  Toolbelt adds a boot block after each app it copies and leads the app's
+  loop of boot blocks to it, so the boot ROM enters Toolbelt first
+  (docs/design.md, "The RP2350"). Arm apps only; Toolbelt says why it
+  cannot start a RISC-V app, a hashed or signed one, or another chip's.
+  Built and host-tested; not yet run on a board (rp2040js has no RP2350).
+- Apps for the other chip are named as such ("built for the RP2350 (this
+  board has an RP2040)") rather than "no RP2040 code".
+- The menu's `b`: "the chip's bootloader".
+
 ## 1.4 (2026-12)
 
 - Apps say what they are: the menu shows an app's program description

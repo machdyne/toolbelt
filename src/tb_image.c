@@ -4,6 +4,7 @@
 
 #include <string.h>
 #include "tb_image.h"
+#include "tb_rp2350.h"
 #include "tb_layout.h"
 #include "tb_crc.h"
 
@@ -25,13 +26,33 @@
 #define BI_ID_DESC      0xB6A07C19u
 #define BI_ID_FEATURE   0xA1F4B453u
 
-#define MAX_IMAGE       (16u << 20)     /* the RP2040's flash window */
+#define MAX_IMAGE       (16u << 20)     /* the flash window */
+
+#if defined(PICO_RP2350) && PICO_RP2350
+enum tb_chip tb_chip = TB_CHIP_RP2350;
+#else
+enum tb_chip tb_chip = TB_CHIP_RP2040;
+#endif
+
+/* the RP2350 boot ROM's blocks (picobin.h): a block in the image's first 4 KB
+ * with an IMAGE_TYPE item saying what the image is for */
+#define BLOCK_START     0xFFFFDED3u
+#define BLOCK_END       0xAB123579u
+#define ITEM_IMAGE_TYPE 0x42
+#define ITEM_LAST       0xFF
+#define IMAGE_TYPE_EXE  0x0001
+#define IMAGE_CPU(t)    (((t) >> 8) & 7)        /* 0 Arm, 1 RISC-V */
+#define IMAGE_CHIP(t)   (((t) >> 12) & 7)       /* 0 RP2040, 1 RP2350 */
+
+static uint32_t chip_family(void) {
+	return tb_chip == TB_CHIP_RP2350 ? TB_UF2_FAMILY_RP2350_ARM_S : TB_UF2_FAMILY_RP2040;
+}
 
 static uint32_t le32(const uint8_t *p) {
 	return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-/* a UF2 block that holds bytes for the RP2040's flash: its flash offset
+/* a UF2 block that holds bytes for this chip's flash: its flash offset
  * and payload; 0 if it is such a block, 1 if not, -1 read error */
 static int uf2_block(const struct tb_file *f, uint32_t i, uint8_t *hdr,
                      uint32_t *off, uint32_t *len) {
@@ -42,7 +63,7 @@ static int uf2_block(const struct tb_file *f, uint32_t i, uint8_t *hdr,
 		return 1;
 	uint32_t flags = le32(hdr + 8), addr = le32(hdr + 12), n = le32(hdr + 16);
 	if (flags & UF2_NOT_FLASH) return 1;
-	if ((flags & UF2_FAMILY) && le32(hdr + 28) != TB_UF2_FAMILY_RP2040) return 1;
+	if ((flags & UF2_FAMILY) && le32(hdr + 28) != chip_family()) return 1;
 	if (n == 0 || n > 476 || addr < TB_XIP_BASE || addr - TB_XIP_BASE + n > MAX_IMAGE)
 		return 1;
 	*off = addr - TB_XIP_BASE;
@@ -67,10 +88,10 @@ int tb_image_read(const struct tb_image *im, uint32_t off, void *out, uint32_t l
 		uint32_t in = off % 256, n = 256 - in < len ? 256 - in : len;
 		int found = 0;
 		if (im->sequential) {
-			uint32_t i = off / 256;
+			uint32_t i = im->first + off / 256;
 			uint8_t hdr[32];
 			uint32_t boff, blen;
-			if (i < im->blocks) {
+			if (i < im->first + im->blocks) {
 				int r = uf2_block(f, i, hdr, &boff, &blen);
 				if (r < 0) return -1;
 				if (r == 0 && boff == off - in) {
@@ -165,10 +186,13 @@ static void bi_string(const struct tb_image *im, uint32_t a, const struct bimap 
 }
 
 static void binary_info(struct tb_image *im) {
-	uint8_t head[256];
-	if (tb_image_read(im, 0x100, head, sizeof head)) return;
+	/* the header: in the 256 bytes after boot2 (RP2040), after the vector
+	 * table (RP2350: the first 1 KB) */
+	uint8_t head[1024];
+	uint32_t from = tb_chip == TB_CHIP_RP2350 ? 0 : 0x100, len = tb_chip == TB_CHIP_RP2350 ? 1024 : 256;
+	if (tb_image_read(im, from, head, len)) return;
 	int at = -1;
-	for (int i = 0; i + 20 <= 256; i += 4)
+	for (int i = 0; i + 20 <= (int)len; i += 4)
 		if (le32(head + i) == BI_MARKER_START && le32(head + i + 16) == BI_MARKER_END) { at = i; break; }
 	if (at < 0) return;
 	uint32_t start = le32(head + at + 4), end = le32(head + at + 8), map = le32(head + at + 12);
@@ -226,6 +250,38 @@ static int bad(struct tb_image *im, const char *why) {
 	return 0;
 }
 
+/* the RP2350's boot block: in the first 4 KB, an IMAGE_TYPE saying "an
+ * executable for the RP2350's Arm cores"; NULL, or why not */
+static const char *rp2350_image_def(const struct tb_image *im) {
+	static uint8_t b[4096];
+	if (tb_image_read(im, 0, b, sizeof b)) return "unreadable";
+	for (uint32_t i = 0; i + 16 <= sizeof b; i += 4) {
+		if (le32(b + i) != BLOCK_START) continue;
+		/* its items, to the LAST item; then a link and the end marker */
+		uint32_t at = i + 4;
+		while (at + 4 <= sizeof b) {
+			uint8_t type = b[at];
+			uint32_t size = (type & 0x80) ? (uint32_t)(b[at + 1] | b[at + 2] << 8) : b[at + 1];
+			if (type == ITEM_LAST) break;
+			if (!size) break;
+			if (type == ITEM_IMAGE_TYPE) {
+				uint32_t t = b[at + 2] | (uint32_t)b[at + 3] << 8;
+				if ((t & 0xF) != IMAGE_TYPE_EXE) return "not an executable (the RP2350's boot block says data)";
+				if (IMAGE_CHIP(t) != 1) return "built for the RP2040 (this board has an RP2350)";
+				if (IMAGE_CPU(t) == 1) return "built for the RP2350's RISC-V cores: Toolbelt runs Arm apps";
+				if (IMAGE_CPU(t) != 0) return "built for an unknown CPU";
+				return NULL;
+			}
+			at += 4 * size;
+		}
+	}
+	/* no boot block: an RP2040 image (boot2 first) or none the boot ROM runs */
+	uint8_t b2[256];
+	memcpy(b2, b, sizeof b2);
+	if (tb_boot2_valid(b2)) return "built for the RP2040 (this board has an RP2350)";
+	return "no RP2350 boot block (IMAGE_DEF) in its first 4 KB: the boot ROM would not run it";
+}
+
 int tb_image_open(struct tb_image *im, const struct tb_file *f, enum tb_kind kind,
                   uint32_t active_size, const struct tb_area *extra) {
 	memset(im, 0, sizeof *im);
@@ -236,7 +292,8 @@ int tb_image_open(struct tb_image *im, const struct tb_file *f, enum tb_kind kin
 		if (f->size == 0) return bad(im, "empty file");
 		im->end = f->size;
 	} else {
-		uint32_t nb = f->size / 512, lo = 0xFFFFFFFFu, hi = 0, n = 0;
+		uint32_t nb = f->size / 512, lo = 0xFFFFFFFFu, hi = 0, n = 0, first = 0;
+		uint32_t rp2040 = 0, rp2350 = 0, riscv = 0;
 		int seq = 1;
 		if (f->size % 512) return bad(im, "not a UF2 file (its size is not a multiple of 512)");
 		for (uint32_t i = 0; i < nb; i++) {
@@ -244,13 +301,31 @@ int tb_image_open(struct tb_image *im, const struct tb_file *f, enum tb_kind kin
 			uint32_t off, len;
 			int r = uf2_block(f, i, hdr, &off, &len);
 			if (r < 0) return -1;
-			if (r) { seq = 0; continue; }
+			if (r) {
+				/* another chip's, or another family's (the RP2350's
+				 * first block): before the image, it keeps the rest in order */
+				if (le32(hdr + 8) & UF2_FAMILY) {
+					uint32_t fam = le32(hdr + 28);
+					rp2040 += fam == TB_UF2_FAMILY_RP2040;
+					rp2350 += fam == TB_UF2_FAMILY_RP2350_ARM_S || fam == TB_UF2_FAMILY_RP2350_ARM_NS;
+					riscv += fam == TB_UF2_FAMILY_RP2350_RISCV;
+				}
+				if (n) seq = 0; else first = i + 1;
+				continue;
+			}
 			if (off < lo) lo = off;
 			if (off + len > hi) hi = off + len;
-			if (off != 256 * n || len != 256 || n != i) seq = 0;
+			if (off != 256 * n || len != 256 || first + n != i) seq = 0;
 			n++;
 		}
-		if (n == 0) return bad(im, "no RP2040 code in it (another chip's UF2?)");
+		if (n == 0) {
+			if (riscv) return bad(im, "built for the RP2350's RISC-V cores: Toolbelt runs Arm apps");
+			if (rp2350) return bad(im, "built for the RP2350 (this board has an RP2040)");
+			if (rp2040) return bad(im, "built for the RP2040 (this board has an RP2350)");
+			return bad(im, tb_chip == TB_CHIP_RP2350 ? "no RP2350 code in it (another chip's UF2?)"
+			                                         : "no RP2040 code in it (another chip's UF2?)");
+		}
+		im->first = first;
 		if (lo != 0) return bad(im, "not built for the start of flash");
 		im->blocks = n;
 		im->sequential = seq;
@@ -258,32 +333,58 @@ int tb_image_open(struct tb_image *im, const struct tb_file *f, enum tb_kind kin
 	}
 	if (im->end > active_size) return bad(im, "larger than the active area");
 
-	uint8_t b2[256];
-	if (tb_image_read(im, 0, b2, sizeof b2)) return -1;
-	int exit_ok = 0;
-	for (int i = 0; i + 4 <= 252; i += 4)
-		if (le32(b2 + i) == TB_XIP_BASE + 0x100) exit_ok = 1;
-	if (!tb_boot2_valid(b2) || !exit_ok)
-		return bad(im, "not the Pico SDK's standard flash set-up code");
+	uint32_t vt_off;
+	if (tb_chip == TB_CHIP_RP2350) {
+		const char *why = rp2350_image_def(im);
+		if (why) return bad(im, why);
+		vt_off = 0;
+	} else {
+		uint8_t b2[256];
+		if (tb_image_read(im, 0, b2, sizeof b2)) return -1;
+		int exit_ok = 0;
+		for (int i = 0; i + 4 <= 252; i += 4)
+			if (le32(b2 + i) == TB_XIP_BASE + 0x100) exit_ok = 1;
+		if (!tb_boot2_valid(b2) || !exit_ok) {
+			if (le32(b2) >= 0x20000000u && le32(b2) <= 0x20082000u)
+				return bad(im, "built for the RP2350 (this board has an RP2040)");
+			return bad(im, "not the Pico SDK's standard flash set-up code");
+		}
+		vt_off = 0x100;
+	}
 
+	/* the Arm start-up table: the stack in RAM, the start in the image */
 	uint8_t vt[8];
-	if (tb_image_read(im, 0x100, vt, sizeof vt)) return -1;
+	if (tb_image_read(im, vt_off, vt, sizeof vt)) return -1;
 	uint32_t sp = le32(vt), pc = le32(vt + 4);
-	if (sp < 0x20000000u || sp > 0x20042000u || !(pc & 1) ||
-	    pc - TB_XIP_BASE < 0x100 || pc - TB_XIP_BASE >= im->end)
-		return bad(im, "no start-up table after the flash set-up code");
+	uint32_t ram_end = tb_chip == TB_CHIP_RP2350 ? 0x20082000u : 0x20042000u;
+	if (sp < 0x20000000u || sp > ram_end || !(pc & 1) ||
+	    pc - TB_XIP_BASE < vt_off + 8 || pc - TB_XIP_BASE >= im->end)
+		return bad(im, tb_chip == TB_CHIP_RP2350 ? "no start-up table at its start"
+		                                         : "no start-up table after the flash set-up code");
+
+	im->span = im->end;
+	if (tb_chip == TB_CHIP_RP2350) {
+		/* Toolbelt's block goes after the image (tb_rp2350.h) */
+		struct tb_rp2350_loop lp;
+		const char *why = tb_rp2350_loop(im, &lp);
+		if (why) return bad(im, why);
+		im->span = lp.block + TB_RP2350_BLOCK_SIZE;
+		if (im->span > active_size) return bad(im, "larger than the active area");
+	}
 
 	binary_info(im);
 	if (extra && extra->size && im->ndata < TB_MAX_AREAS)
 		im->data[im->ndata++] = *extra;
 
-	uint32_t code_end = (im->end + TB_SECTOR - 1) & ~(TB_SECTOR - 1);
+	uint32_t code_end = (im->span + TB_SECTOR - 1) & ~(TB_SECTOR - 1);
 	for (int i = 0; i < im->ndata; i++) {
 		const struct tb_area *a = &im->data[i];
 		if (a->off + a->size > active_size || a->off + a->size < a->off)
 			return bad(im, "keeps data outside the active area, where the drive is");
 		if (a->off < code_end)
-			return bad(im, "its data area overlaps its code");
+			return bad(im, a->off >= ((im->end + TB_SECTOR - 1) & ~(TB_SECTOR - 1))
+			               ? "no room for Toolbelt's boot block between its code and its data area"
+			               : "its data area overlaps its code");
 		if (a->off % TB_SECTOR || a->size % TB_SECTOR)
 			return bad(im, "its data area is not in whole 4 KB sectors");
 	}

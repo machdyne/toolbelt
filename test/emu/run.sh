@@ -5,7 +5,8 @@
 # Winbond-like flash model (tb-emu.ts), for each board and each flash size
 # the board lists in boards/NAME.cmake: the installer, Toolbelt's boot2 and
 # early entry, the menu over USB serial, the status LED, starting apps,
-# resets, the BOOTSEL button, the full-screen menu.
+# resets, the BOOTSEL button, the full-screen menu. RP2040 boards only:
+# rp2040js has no RP2350 (those boards are host-tested: ../tb_test.c).
 #
 # Needs: node 18 or later, git, a C compiler (for ../mkimage), and each
 # board built in build/NAME (cmake -B build/NAME -DTB_BOARD=NAME).
@@ -41,6 +42,7 @@ APPS="apps/dirtyJtag.uf2=$APPS_DIR/dirtyJtag.uf2 apps/musli.uf2=$APPS_DIR/musli.
 cd "$RP"
 fail=0
 ran=0
+skipped=0
 for BOARD in $BOARDS; do
 	BUILD=${TB_BUILD_ROOT:-$TB/build}/$BOARD
 	if [ ! -f "$BUILD/toolbelt-$BOARD.uf2" ]; then
@@ -48,6 +50,9 @@ for BOARD in $BOARDS; do
 		echo "($BOARD: not built, skipped)"
 		continue
 	fi
+	case "$(setting $BOARD TB_PICO_PLATFORM)" in
+	rp2350*) echo "($BOARD: an RP2350 board, which rp2040js does not emulate: skipped)"; skipped=1; continue ;;
+	esac
 	echo "== $BOARD"
 	export TB_BOARD=$BOARD TB_BUILD=$BUILD TB_FW=$APPS_DIR
 	export TB_LED_MENU=$(setting $BOARD TB_LED_MENU) TB_LED_MENU_ACTIVE_LOW=$(setting $BOARD TB_LED_MENU_ACTIVE_LOW)
@@ -90,5 +95,8 @@ for BOARD in $BOARDS; do
 	fi
 	ran=1
 done
-[ $ran = 1 ] || { echo "no board built: cmake -B build/NAME -DTB_BOARD=NAME"; exit 1; }
+if [ $ran = 0 ]; then
+	[ $skipped = 1 ] && { echo "emulator tests: none for these boards"; exit 0; }
+	echo "no board built: cmake -B build/NAME -DTB_BOARD=NAME"; exit 1
+fi
 [ $fail = 0 ] && echo "emulator tests: all passed" || { echo "emulator tests: FAILED"; exit 1; }

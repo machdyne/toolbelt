@@ -6,12 +6,14 @@
 #include "tb_copy.h"
 #include "tb_layout.h"
 #include "tb_crc.h"
+#include "tb_rp2350.h"
 
 #define MAX_SECTORS (1u << 20) / TB_SECTOR      /* the largest active area */
 
 struct cp {
 	const struct tb_flash *fl;
-	const uint8_t *boot2;
+	uint32_t patch_off, patch_val;  /* RP2350: the app's last block's new link word */
+	int patching;
 	uint8_t *buf, *check;
 	uint8_t touched[MAX_SECTORS / 8];
 	uint8_t sector0[TB_SECTOR];     /* kept for last */
@@ -66,6 +68,10 @@ static int piece(void *ctx, uint32_t off, const uint8_t *data, uint32_t len) {
 		uint32_t n = TB_SECTOR - in < len ? TB_SECTOR - in : len;
 		if ((int32_t)s != c->cur && load(c, s)) return -1;
 		memcpy(c->buf + in, data, n);
+		if (c->patching)
+			for (uint32_t k = 0; k < 4; k++)
+				if (c->patch_off + k >= off && c->patch_off + k < off + n)
+					c->buf[in + (c->patch_off + k - off)] = (uint8_t)(c->patch_val >> (8 * k));
 		off += n; data += n; len -= n;
 	}
 	return 0;
@@ -82,19 +88,35 @@ uint32_t tb_flash_crc(const struct tb_flash *fl, uint32_t off, uint32_t len, uin
 	return crc;
 }
 
-int tb_copy(const struct tb_image *im, const struct tb_flash *fl, const uint8_t boot2[256],
+int tb_copy(const struct tb_image *im, const struct tb_flash *fl, const struct tb_hook *hook,
             uint8_t *sec, struct tb_copied *out) {
 	static struct cp c;     /* 4 KB + the bitmap: not on the stack */
 	memset(&c, 0, sizeof c);
 	c.fl = fl;
-	c.boot2 = boot2;
 	c.buf = sec;
 	c.check = sec + TB_SECTOR;
 	c.cur = -1;
 
-	uint32_t end = (im->end + TB_SECTOR - 1) & ~(TB_SECTOR - 1);
+	uint32_t span = im->span > im->end ? im->span : im->end;
+	uint32_t end = (span + TB_SECTOR - 1) & ~(TB_SECTOR - 1);
 	if (end > MAX_SECTORS * TB_SECTOR) return -1;
-	if (tb_image_each(im, piece, &c) || flush(&c)) return -1;
+
+	struct tb_rp2350_loop lp;
+	uint8_t block[TB_RP2350_BLOCK_SIZE];
+	if (!hook->boot2) {
+		/* RP2350: Toolbelt's block after the app, the app's loop led to it */
+		if (tb_rp2350_loop(im, &lp)) return -1;
+		tb_rp2350_block(&lp, hook->vt, block, &c.patch_val);
+		c.patch_off = lp.link;
+		c.patching = 1;
+		/* meanwhile sector 0 boots Toolbelt alone */
+		memset(c.buf, 0xFF, TB_SECTOR);
+		tb_rp2350_stub(hook->vt, c.buf);
+		if (write_sector(fl, 0, c.buf, c.check)) return -1;
+	}
+	if (tb_image_each(im, piece, &c)) return -1;
+	if (!hook->boot2 && piece(&c, lp.block, block, sizeof block)) return -1;
+	if (flush(&c)) return -1;
 
 	/* the image's gaps: erased, so what was there before cannot remain */
 	for (uint32_t s = 1; s < end / TB_SECTOR; s++)
@@ -103,9 +125,10 @@ int tb_copy(const struct tb_image *im, const struct tb_flash *fl, const uint8_t 
 			if (write_sector(fl, s, c.buf, c.check)) return -1;
 		}
 
-	/* sector 0 last: the app's first sector with Toolbelt's set-up code */
+	/* sector 0 last: the app's first sector, with Toolbelt's set-up code
+	 * (RP2040; on the RP2350 it is the app's, its loop already led on) */
 	if (!c.have0) memset(c.sector0, 0xFF, TB_SECTOR);
-	memcpy(c.sector0, boot2, 256);
+	if (hook->boot2) memcpy(c.sector0, hook->boot2, 256);
 	if (write_sector(fl, 0, c.sector0, c.check)) return -1;
 
 	out->end = end;

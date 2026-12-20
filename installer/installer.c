@@ -3,14 +3,16 @@
  *
  * An ordinary app at the start of the flash, carrying a Toolbelt build for
  * each flash size the board comes with (payload.h, made by CMakeLists.txt).
- * Dropped onto the RP2040's own drive, it starts, reads the flash chip's
- * size, and writes:
+ * Dropped onto the chip's own drive (RPI-RP2, or RP2350), it starts, reads
+ * the flash chip's size, and writes:
  *
  *   1. the matching Toolbelt at the top of the flash (verified);
  *   2. Toolbelt's state: "no app in the active area" (the default chosen
  *      earlier is kept), so the menu copies the app again from the drive;
- *   3. last, from RAM: Toolbelt's flash set-up code over the first 256
- *      bytes of the flash, which is where this installer itself runs from.
+ *   3. last, from RAM: over the first sector of the flash, which is where
+ *      this installer itself runs from, what enters Toolbelt: on the
+ *      RP2040 Toolbelt's flash set-up code (boot2), on the RP2350 a boot
+ *      block naming Toolbelt's entry table (src/tb_rp2350.h).
  *
  * Then it restarts into Toolbelt. The drive and its files are not touched;
  * Toolbelt makes the drive if there is none.
@@ -31,13 +33,14 @@
 #include "tb_state.h"
 #include "tb_crc.h"
 #include "tb_board.h"
+#include "tb_rp2350.h"
 
 /* one Toolbelt build: for a flash of this size, linked at its top */
 struct tb_payload {
 	uint32_t flash;
 	const uint8_t *image;
 	uint32_t len;
-	const uint8_t *boot2;   /* its flash set-up code, 256 bytes */
+	const uint8_t *boot2;   /* its flash set-up code, 256 bytes (RP2040; NULL on the RP2350) */
 };
 #include "payload.h"    /* generated: tb_payload[], one entry per flash size */
 
@@ -93,8 +96,8 @@ static void __attribute__((noreturn)) fail_blink(void) {
 	}
 }
 
-/* the last step: this program's own first sector becomes Toolbelt's
- * set-up code. Runs from RAM, since the flash under it is erased. */
+/* the last step: this program's own first sector becomes what enters
+ * Toolbelt. Runs from RAM, since the flash under it is erased. */
 static void __no_inline_not_in_flash_func(finish)(void) {
 	save_and_disable_interrupts();
 	flash_range_erase(0, FLASH_SECTOR_SIZE);
@@ -143,6 +146,11 @@ int main(void) {
 		led_menu(1); led_busy(0); sleep_ms(150);
 		led_menu(0); led_busy(1); sleep_ms(150);
 	}
-	memcpy(boot2_ram, boot2, 256);
+	if (boot2) {
+		memcpy(boot2_ram, boot2, 256);
+	} else {
+		memset(boot2_ram, 0xFF, sizeof boot2_ram);
+		tb_rp2350_stub(XIP_BASE + TB_RP2350_ENTRY_OFF(flash), boot2_ram);
+	}
 	finish();
 }

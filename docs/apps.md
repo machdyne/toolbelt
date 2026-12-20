@@ -1,24 +1,33 @@
 # Apps
 
-An app is any RP2040 firmware as its project publishes it: a `.uf2` (or a
-`.bin` from the start of flash) copied into the drive's `apps/` folder.
+An app is any firmware for the board's chip (RP2040 or RP2350) as its
+project publishes it: a `.uf2` (or a `.bin` from the start of flash) copied
+into the drive's `apps/` folder.
 
 ## What Toolbelt checks
 
 Before it lists an app as runnable (`src/tb_image.c`), Toolbelt checks that
 it is:
 
-- **RP2040 code**, in a UF2 with the RP2040's family ID (an RP2350 UF2: "no
-  RP2040 code in it");
+- **for the board's chip**, in a UF2 with that chip's family ID (another
+  chip's: "built for the RP2350 (this board has an RP2040)", and the other
+  way round);
 - **built for the start of flash** (0x10000000), as nearly every app is;
-- started by **the Pico SDK's flash set-up code** (boot2): a valid one for
-  any flash chip, with its checksum, jumping to the app at 0x10000100;
-- followed by **a vector table** (a stack pointer in RAM, a reset handler
-  in the image);
+- on the **RP2040**: started by **the Pico SDK's flash set-up code**
+  (boot2): a valid one for any flash chip, with its checksum, jumping to the
+  app at 0x10000100, followed by **a vector table** (a stack pointer in RAM,
+  a reset handler in the image);
+- on the **RP2350**: **a vector table** at the start, and the boot ROM's
+  **boot blocks** in order: an IMAGE_DEF in the first 4 KB saying "an
+  executable for the RP2350's Arm cores" (not RISC-V), its blocks forming a
+  loop inside the image, none of them hashed or signed, with no load map,
+  partition table, entry point or vector table of its own (Toolbelt adds a
+  block to the loop, below). The Pico SDK's apps for `pico2` are like this;
 - **not larger than the active area**: a quarter of the flash (256 KB on
   1 MB, 512 KB on 2 MB, 1 MB on 4 MB, 2 MB on 8 MB, 4 MB on 16 MB);
 - keeping **any flash data of its own** in whole 4 KB sectors, inside the
-  active area, after its own code.
+  active area, after its own code (on the RP2350 after the 28 bytes
+  Toolbelt adds after it, too).
 
 The menu lists an app that fails with the reason in place of its size, and
 `INFO.TXT` has the same.
@@ -109,9 +118,12 @@ With `keep-data = on` (the default), Toolbelt saves the area to
 a temporary file, and puts it back when the app returns. With no saved
 copy, the area starts erased. Only the first area an app declares is kept.
 
-An app's flash routines work as usual under Toolbelt: they call the flash
-set-up code at the start of the flash to turn fast reads back on, and
-Toolbelt's returns exactly as the SDK's does.
+An app's flash routines work as usual under Toolbelt. On the RP2040 they
+call the flash set-up code at the start of the flash to turn fast reads
+back on, and Toolbelt's returns exactly as the SDK's does. On the RP2350
+the app runs where it was built to, not mapped, so its flash addresses are
+the chip's own; its flash routines use what the boot ROM set up, as without
+Toolbelt.
 
 **Choosing a place:** right after the app's code, rounded up to 4 KB, and
 small enough to fit the active area of the smallest flash the app is meant
@@ -138,9 +150,9 @@ Without Toolbelt the same code just restarts the app.
 
 ## Was it started by Toolbelt?
 
-Toolbelt's flash set-up code jumps to Toolbelt, at the top of the flash,
-where the SDK's jumps to the app. An app can look for that address in the
-first 256 bytes of the flash:
+On the RP2040, Toolbelt's flash set-up code jumps to Toolbelt, at the top
+of the flash, where the SDK's jumps to the app. An app can look for that
+address in the first 256 bytes of the flash:
 
 ```c
 #include <stdbool.h>
@@ -154,6 +166,11 @@ bool toolbelt_present(void) {
     return false;
 }
 ```
+
+On the RP2350, the app's loop of boot blocks leads to Toolbelt's, whose
+VECTOR_TABLE item names the same address (Toolbelt's entry table): an app
+can follow its loop from the first block in its first 4 KB and look for it.
+Toolbench's `lib/tbn/tbn_boot.h` does both, portably.
 
 Machdyne BASIC uses this to keep away from the drive when it finds old
 files of its own in the upper half of the flash.

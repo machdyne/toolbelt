@@ -7,7 +7,7 @@ first two on every push, for every board (`.github/workflows/ci.yml`).
 ## Host tests
 
 ```
-make -C test            # 4,462 checks; no board, no Pico SDK
+make -C test            # 4,554 checks; no board, no Pico SDK
 ```
 
 `test/tb_test.c` runs Toolbelt's core on a simulated NOR flash
@@ -23,6 +23,16 @@ first and counts erases per sector. The apps are real images
   the code, BASIC without Toolbelt support);
 - copying into the active area, also with the UF2's blocks shuffled and
   with the flash failing halfway;
+- the RP2350 (`test/apps/blink_pico2.uf2`, built from `test/apps/blink_pico2/`):
+  its UF2 (the erratum's first block, the family), its boot blocks and
+  every refusal (RISC-V, the RP2040's, hashed or signed, a load map, a
+  partition table, an entry point of its own, "try before you buy", a
+  broken or escaping loop, no room for Toolbelt's block before a data area);
+  Toolbelt's block in the loop, checked against a model of the boot ROM's
+  choice (the last IMAGE_DEF round the loop wins: Toolbelt's); copying, and
+  a power cut at every erase and write of a copy over another app, after
+  each of which the model boot ROM must still enter Toolbelt except during
+  the two writes of sector 0;
 - the drive's sector cache against a model; making the drive; scanning
   `apps/` (macOS's `._` files skipped); switching apps; keeping
   MicroPython's data across a switch; the state; `CONFIG.TXT`; the decision
@@ -53,6 +63,10 @@ or a loop mount. CI also checks the drive of every size with Linux's
 `fsck.fat` and reads it back with mtools.
 
 ## The emulator
+
+RP2040 boards only: rp2040js has no RP2350, so `run.sh` skips the RP2350
+boards (they are covered by the host tests and the bench tests R1 to R6 in
+docs/hwtest.md).
 
 ```
 test/emu/run.sh                 # every board that is built in build/NAME

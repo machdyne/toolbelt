@@ -23,7 +23,14 @@
 #include "tb_usb.h"
 #include "tb_flash_rp2040.h"
 #include "tb_board.h"
+#if PICO_RP2040
 #include "tb_boot2.h"       /* generated: tb_boot2[256], Toolbelt's set-up code for this layout */
+static const struct tb_hook hook = { tb_boot2, 0 };
+#else
+#include "tb_rp2350.h"
+/* the boot block Toolbelt adds to each app names its entry table */
+static const struct tb_hook hook = { NULL, XIP_BASE + TB_RP2350_ENTRY_OFF(TB_FLASH) };
+#endif
 
 static struct tb_sys sys;
 static struct tb_menu menu;
@@ -93,14 +100,23 @@ static void leds_update(void) {
 
 /* ---- the BOOTSEL button (the flash chip's select line, read from RAM) --- */
 
+/* the chip select: io[1] of the QSPI pads on both chips (the RP2350's
+ * struct has its USB PHY registers before io[]); its bit in SIO's high
+ * inputs differs */
+#define CS_PAD 1
+#if PICO_RP2040
+#define CS_BIT (1u << 1)
+#else
+#define CS_BIT SIO_GPIO_HI_IN_QSPI_CSN_BITS
+#endif
+
 static bool __no_inline_not_in_flash_func(boot_button)(void) {
-	const uint32_t CS = 1;
 	uint32_t flags = save_and_disable_interrupts();
-	hw_write_masked(&ioqspi_hw->io[CS].ctrl, GPIO_OVERRIDE_LOW << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
+	hw_write_masked(&ioqspi_hw->io[CS_PAD].ctrl, GPIO_OVERRIDE_LOW << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
 	                IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
 	for (volatile int i = 0; i < 1000; i++) ;
-	bool pressed = !(sio_hw->gpio_hi_in & (1u << CS));
-	hw_write_masked(&ioqspi_hw->io[CS].ctrl, GPIO_OVERRIDE_NORMAL << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
+	bool pressed = !(sio_hw->gpio_hi_in & CS_BIT);
+	hw_write_masked(&ioqspi_hw->io[CS_PAD].ctrl, GPIO_OVERRIDE_NORMAL << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
 	                IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
 	restore_interrupts(flags);
 	return pressed;
@@ -201,7 +217,11 @@ static void start_app(int i, int set_default) {
 
 static void bootloader(void) {
 	tb_menu_leave(&menu);
+#if PICO_RP2040
 	say("the RP2040 bootloader: its own USB drive (RPI-RP2) comes up\r\n");
+#else
+	say("the RP2350 bootloader: its own USB drive (RP2350) comes up\r\n");
+#endif
 	drive_share(0);
 	tud_task();
 	sleep_ms(20);
@@ -267,7 +287,7 @@ int main(void) {
 		         (unsigned long)((1u << (jedec & 0x1F)) / 1024), (unsigned long)jedec, TB_BOARD_ID);
 	} else {
 		sys.jedec = jedec;
-		if (tb_sys_init(&sys, &TB_LAYOUT, &tb_flash_rp2040, tb_boot2)) {
+		if (tb_sys_init(&sys, &TB_LAYOUT, &tb_flash_rp2040, &hook)) {
 			failed = 1;
 		} else {
 			tb_sys_scan(&sys);

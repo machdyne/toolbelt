@@ -1,6 +1,6 @@
 # Toolbelt
 
-**A boot manager for RP2040 boards.** Toolbelt keeps several firmwares on
+**A boot manager for RP2040 and RP2350 boards.** Toolbelt keeps several firmwares on
 the board at once, as `.uf2` files on a USB drive, and starts the one you
 choose: from a menu on the USB serial port, with the BOOTSEL button, or by
 itself after a countdown.
@@ -12,12 +12,14 @@ Without it, switching firmware means holding BOOTSEL, plugging in, and
 dropping another UF2. With it, the apps stay on the board; they are the
 `.uf2` files their projects publish, unchanged.
 
-**Status: version 1.4 (2026-12). Version 1.1 is tested on the Machdyne
+**Status: version 1.5 (2026-12). Version 1.1 is tested on the Machdyne
 Werkzeug;** 1.2 to 1.4's menu changes in the emulator and against minicom so far,
-and the Raspberry Pi Pico build in the emulator only. Also: 4,462 host
+and the Raspberry Pi Pico build in the emulator only. **The RP2350 (Pico 2,
+Pico 2 W) is new in 1.5 and has not yet run on a board:** it is built and
+host-tested only, as no emulator runs the RP2350. Also: 4,554 host
 checks on every flash size from 1 to 16 MB, the drive checked by Linux's `fsck.fat` and mtools, and the built
-firmware run end to end in an RP2040 emulator on every board and flash size
-below. Bench tests: [docs/hwtest.md](docs/hwtest.md).
+firmware run end to end in an RP2040 emulator on every RP2040 board and
+flash size below. Bench tests: [docs/hwtest.md](docs/hwtest.md).
 
 ## Boards
 
@@ -25,16 +27,18 @@ below. Bench tests: [docs/hwtest.md](docs/hwtest.md).
 |---|---|---|---|
 | [Machdyne Werkzeug](https://github.com/machdyne/werkzeug) | `toolbelt-werkzeug.uf2` | 1 MB, 4 MB (V3C) | green: menu; red: copying |
 | [Raspberry Pi Pico](https://www.raspberrypi.com/products/raspberry-pi-pico/), and Pico-compatible boards with W25Q flash | `toolbelt-pico.uf2` | 2 MB (Pico); 4, 8, 16 MB | GPIO 25: menu |
+| [Raspberry Pi Pico 2](https://www.raspberrypi.com/products/raspberry-pi-pico-2/) (RP2350), and Pico 2-compatible boards | `toolbelt-pico2.uf2` | 4 MB (Pico 2); 8, 16 MB | GPIO 25: menu |
+| Raspberry Pi Pico 2 W (RP2350) | `toolbelt-pico2_w.uf2` | 4 MB | none (its LED is on the wireless chip) |
 
-RP2040 only for now. Another board is one file in `boards/`:
-[docs/boards.md](docs/boards.md).
+On the RP2350, Toolbelt runs apps built for its Arm cores (not RISC-V).
+Another board is one file in `boards/`: [docs/boards.md](docs/boards.md).
 
 ## Using it
 
 1. **Install:** download your board's `toolbelt-BOARD.uf2` from the
    [releases](https://github.com/machdyne/toolbelt/releases). Hold BOOTSEL
    while plugging the board in (or while pressing RESET) and drop the file
-   onto the RPI-RP2 drive. The installer reads the flash chip's size,
+   onto the RPI-RP2 drive (RP2350 on a Pico 2). The installer reads the flash chip's size,
    writes the Toolbelt for it, and restarts into it. Installing again (an
    update) keeps the apps and settings.
 2. **Add apps:** open the menu (below); a drive appears (TOOLBELT, or the
@@ -57,7 +61,7 @@ It is a full screen in the colours of the Eurasian jay (five themes:
 | `r` | read `apps/` again (after copying files) |
 | `a` | about the chosen app: what it is and how to use it, from its own `.uf2` ([docs/apps.md](docs/apps.md)) |
 | `i` | information: board, flash, drive, the app in the active area, the settings |
-| `b` | the RP2040's own bootloader (RPI-RP2) |
+| `b` | the chip's own bootloader (RPI-RP2; RP2350 on a Pico 2) |
 | `?`, `h` | help; `l` or Ctrl-L draws the screen again |
 
 Any key stops the countdown. When a terminal opens the port, the menu is
@@ -83,7 +87,7 @@ instead. More: [docs/menu.md](docs/menu.md).
 | short press | the next app; the status LED blinks its number; the countdown starts again |
 | held 2 s | start the app shown, and make it the default |
 | RESET twice quickly | the menu, held open (also with `timeout = 0`) |
-| BOOTSEL held while plugging in or pressing RESET | the RP2040's own bootloader, as always |
+| BOOTSEL held while plugging in or pressing RESET | the chip's own bootloader, as always |
 
 On a board without a RESET button, unplugging and plugging in is a reset.
 
@@ -131,8 +135,9 @@ starting an app, as with any USB stick.
 
 Toolbelt runs an app where it was built to run, at the start of the flash,
 in the **active area**: a quarter of the flash (512 KB on a 2 MB Pico, 1 MB
-on a 4 MB board). It lists an app as runnable if it is an RP2040 image built
-for the start of flash with the Pico SDK's flash set-up code (boot2), fits
+on a 4 MB board). It lists an app as runnable if it is an image for the
+board's chip built for the start of flash (on the RP2040 with the Pico
+SDK's flash set-up code, boot2; on the RP2350 for its Arm cores), fits
 the active area, and keeps any flash data of its own inside it, declared in
 its image or in `CONFIG.TXT`. Most Pico SDK apps qualify as they are.
 
@@ -149,12 +154,14 @@ terminal side is `lib/tbui` here.
 
 ## How it works
 
-The RP2040 runs code straight from flash, at the address it was linked for,
-so an app cannot be moved. Toolbelt sits at the top of the flash with the
-drive below it, and copies the chosen app into the active area at the
-start, exactly as built except for its first 256 bytes: Toolbelt's own
-flash set-up code, which hands control to Toolbelt at every reset. If the
-app is to start, Toolbelt's early entry jumps into it before anything else
+The RP2040 and RP2350 run code straight from flash, at the address it was
+linked for, so an app cannot be moved. Toolbelt sits at the top of the
+flash with the drive below it, and copies the chosen app into the active
+area at the start, exactly as built but for what hands control to Toolbelt
+at every reset: on the RP2040 its first 256 bytes become Toolbelt's own
+flash set-up code; on the RP2350, which has none, Toolbelt adds a boot
+block after the app and leads the app's own boot blocks to it. If the app
+is to start, Toolbelt's early entry jumps into it before anything else
 runs, so the app finds the chip as the boot ROM left it.
 [docs/design.md](docs/design.md) has the details: the flash layout for each
 size, the early entry, the copy, the state, keeping apps' data.
@@ -169,13 +176,13 @@ make -C build/pico                         # build/pico/toolbelt-pico.uf2
 
 `toolbelt-BOARD.uf2` is the installer, carrying one Toolbelt per flash size
 the board lists. `toolbelt-BOARD-NM.uf2` is Toolbelt alone for an N MB
-flash: it updates a board that has Toolbelt already (the RP2040's drive
+flash: it updates a board that has Toolbelt already (the chip's drive
 writes only its own blocks).
 
 ## Tests
 
 ```
-make -C test                       # host: 4,462 checks, no board, no SDK
+make -C test                       # host: 4,554 checks, no board, no SDK
 test/emu/run.sh                    # the built firmware in an emulator, every built board
 ```
 

@@ -16,6 +16,7 @@
 #include "tb_config.h"
 #include "tb_menu.h"
 #include "tb_image.h"
+#include "tb_copy.h"
 
 /* the version: CMakeLists.txt's TB_VERSION (the one place it is set) */
 #ifndef TB_VERSION
@@ -25,7 +26,7 @@
 struct tb_sys {
 	const struct tb_layout *lay;
 	const struct tb_flash *fl;
-	const uint8_t *boot2;           /* Toolbelt's flash set-up code for this layout */
+	struct tb_hook hook;            /* how the chip enters Toolbelt (tb_copy.h) */
 	uint32_t jedec;                 /* the flash chip's JEDEC ID (for INFO.TXT), set by the caller */
 	struct tb_disk disk;
 	FATFS fs;
@@ -51,7 +52,7 @@ extern struct tb_sys *tb_sys_disk_owner;
  * apps/, data/, CONFIG.TXT); read CONFIG.TXT and the state; mirror the
  * settings the early entry needs into the state. 0, or -1 (err says). */
 int tb_sys_init(struct tb_sys *s, const struct tb_layout *lay, const struct tb_flash *fl,
-                const uint8_t *boot2);
+                const struct tb_hook *hook);
 /* Read apps/ again: apps[], napps, deflt. Remounts first (the computer may
  * have changed the drive). */
 int tb_sys_scan(struct tb_sys *s);

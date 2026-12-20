@@ -4,9 +4,11 @@
  *
  * A .uf2 is a series of 512-byte blocks, each carrying up to 256 bytes for
  * one flash address; a .bin is the image itself, from the start of flash.
- * The image must be built for the start of flash (0x10000000) with the
- * Pico SDK's standard flash set-up code (boot2), fit the active area, and
- * keep any data of its own inside the active area. Its name, version and
+ * The image must be built for the chip Toolbelt runs on and for the start
+ * of flash (0x10000000): on the RP2040 with the Pico SDK's standard flash
+ * set-up code (boot2), on the RP2350 for its Arm cores (the boot ROM's
+ * IMAGE_DEF says so). It must fit the active area and keep any data of its
+ * own inside the active area. Its name, version and
  * data areas come from the Pico SDK's binary info in the image (what
  * `picotool info` shows).
  */
@@ -25,7 +27,16 @@ struct tb_file {
 
 enum tb_kind { TB_KIND_UF2, TB_KIND_BIN };
 
+/* the chip Toolbelt runs on: its apps' UF2 family, its checks (tb_image.c:
+ * the build's own chip; the host tests set it) */
+enum tb_chip { TB_CHIP_RP2040, TB_CHIP_RP2350 };
+extern enum tb_chip tb_chip;
+
 #define TB_UF2_FAMILY_RP2040    0xE48BFF56u
+#define TB_UF2_FAMILY_ABSOLUTE  0xE48BFF57u     /* the RP2350's: an image's first block (erratum E10) */
+#define TB_UF2_FAMILY_RP2350_ARM_S 0xE48BFF59u
+#define TB_UF2_FAMILY_RP2350_RISCV 0xE48BFF5Au
+#define TB_UF2_FAMILY_RP2350_ARM_NS 0xE48BFF5Bu
 #define TB_MAX_AREAS            2
 
 struct tb_area { uint32_t off, size; };   /* flash offsets */
@@ -41,8 +52,10 @@ struct tb_image {
 	const struct tb_file *f;
 	enum tb_kind kind;
 	uint32_t end;               /* flash offset after the last byte of the image */
-	uint32_t blocks;            /* UF2: blocks for the RP2040's flash */
-	int sequential;             /* UF2: block i holds address 0x10000000 + 256 i */
+	uint32_t span;              /* ... and of what Toolbelt adds (RP2350: its boot block) */
+	uint32_t blocks;            /* UF2: blocks for the chip's flash */
+	uint32_t first;             /* UF2: the file's block index of the first of them */
+	int sequential;             /* UF2: block first + i holds address 0x10000000 + 256 i */
 	char name[40];              /* program name (or the file's name, set by the caller) */
 	char version[40];
 	char board[32];

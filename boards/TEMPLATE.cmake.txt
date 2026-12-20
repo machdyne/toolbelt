@@ -11,10 +11,13 @@ set(TB_BOARD_NAME          "My Board")
 # board of your own: put its .h in boards/sdk/ (docs/boards.md)
 set(TB_PICO_BOARD          pico)
 
-# the SDK's flash set-up code for the board's flash chip
+# the chip: rp2040 (the default), or rp2350-arm-s (the RP2350's Arm cores)
+set(TB_PICO_PLATFORM       rp2040)
+
+# RP2040 only: the SDK's flash set-up code for the board's flash chip
 # (src/rp2040/boot_stage2/ in the SDK): boot2_w25q080 (Winbond W25Q and
 # most), boot2_is25lp080, boot2_w25x10cl, boot2_at25sf128a, or
-# boot2_generic_03h (any chip, slower)
+# boot2_generic_03h (any chip, slower). The RP2350 has no boot2: leave it out.
 set(TB_BOOT2               boot2_w25q080)
 
 # the flash sizes it comes with, in MB (1, 2, 4, 8, 16): one Toolbelt per

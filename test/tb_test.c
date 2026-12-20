@@ -12,6 +12,7 @@
 #include "tb_layout.h"
 #include "tb_crc.h"
 #include "tb_image.h"
+#include "tb_rp2350.h"
 #include "tb_copy.h"
 #include "tb_disk.h"
 #include "tb_state.h"
@@ -184,7 +185,8 @@ static void test_images(void) {
 #define REFUSE(prep, text) do { m = copy_mem(d); prep; fm = memfile(&m); \
 	CHECK(tb_image_open(&r, &fm, TB_KIND_UF2, tb_layout_4m.active, 0) == 0); \
 	CHECKF(!r.ok && r.why && strstr(r.why, text), "%s", r.why ? r.why : "accepted"); free(m.p); } while (0)
-	REFUSE(for (uint32_t i = 0; i < m.n; i += 512) put32(m.p + i + 28, 0xE48BFF59u), "no RP2040 code");
+	REFUSE(for (uint32_t i = 0; i < m.n; i += 512) put32(m.p + i + 28, 0xE48BFF59u), "built for the RP2350");
+	REFUSE(for (uint32_t i = 0; i < m.n; i += 512) put32(m.p + i + 28, 0x12345678u), "no RP2040 code");
 	REFUSE(for (uint32_t i = 0; i < m.n; i += 512) put32(m.p + i + 12, le32(m.p + i + 12) + 0x10000), "start of flash");
 	REFUSE(m.p[32 + 20] ^= 0x40, "set-up code");
 	REFUSE(put32(m.p + 512 + 32 + 4, 0x10000001u), "start-up table");      /* reset vector before 0x100 */
@@ -203,6 +205,211 @@ static void test_images(void) {
 
 /* ---- copying into the active area ------------------------------------------ */
 
+
+/* the RP2350's images: its UF2 family, the boot ROM's block, no boot2 */
+static struct mem uf2_family_bin(struct mem u, uint32_t family) {
+	uint32_t end = 0;
+	for (uint32_t i = 0; i < u.n; i += 512) {
+		if (le32(u.p + i + 28) != family) continue;
+		uint32_t a = le32(u.p + i + 12) - TB_XIP_BASE, n = le32(u.p + i + 16);
+		if (a + n > end) end = a + n;
+	}
+	struct mem b = { malloc(end), end };
+	memset(b.p, 0xFF, end);
+	for (uint32_t i = 0; i < u.n; i += 512)
+		if (le32(u.p + i + 28) == family)
+			memcpy(b.p + le32(u.p + i + 12) - TB_XIP_BASE, u.p + i + 32, le32(u.p + i + 16));
+	return b;
+}
+
+static void test_images_rp2350(void) {
+	struct mem u = load("apps/blink_pico2.uf2"), j = load("apps/dirtyJtag.uf2");
+	struct mem b = uf2_family_bin(u, TB_UF2_FAMILY_RP2350_ARM_S);
+	struct tb_file fu = memfile(&u), fb = memfile(&b), fj = memfile(&j);
+	struct tb_image im, ib, r;
+	uint8_t x[8];
+	tb_chip = TB_CHIP_RP2350;
+	/* the SDK's UF2: first the erratum block (another family), then the image in order */
+	CHECK(le32(u.p + 28) == TB_UF2_FAMILY_ABSOLUTE);
+	CHECK(tb_image_open(&im, &fu, TB_KIND_UF2, tb_layout_4m.active, 0) == 0);
+	CHECKF(im.ok, "%s", im.why ? im.why : "");
+	CHECK(im.first == 1 && im.sequential && im.blocks == u.n / 512 - 1 && im.end == b.n);
+	CHECK(!strcmp(im.name, "blink") && !strcmp(im.desc, "Blinks the LED") && !strcmp(im.board, "pico2"));
+	/* its start-up table at the very start */
+	CHECK(tb_image_read(&im, 0, x, 8) == 0 && le32(x) == 0x20082000u && (le32(x + 4) & 1));
+	/* every byte as the .bin has it */
+	uint8_t *all = malloc(b.n);
+	CHECK(tb_image_read(&im, 0, all, b.n) == 0 && !memcmp(all, b.p, b.n));
+	free(all);
+	/* the .bin: the same */
+	CHECK(tb_image_open(&ib, &fb, TB_KIND_BIN, tb_layout_4m.active, 0) == 0 && ib.ok && !strcmp(ib.name, "blink"));
+	/* the UF2 without its first block, and shuffled: the same image */
+	struct mem s = copy_mem(u);
+	memmove(s.p, s.p + 512, s.n - 512);
+	s.n -= 512;
+	for (uint32_t i = 0; i + 1024 <= s.n; i += 1024) {
+		uint8_t t[512];
+		memcpy(t, s.p + i, 512); memcpy(s.p + i, s.p + i + 512, 512); memcpy(s.p + i + 512, t, 512);
+	}
+	struct tb_file fs = memfile(&s);
+	CHECK(tb_image_open(&r, &fs, TB_KIND_UF2, tb_layout_4m.active, 0) == 0 && r.ok && !r.sequential && r.end == im.end);
+	free(s.p);
+	/* refusals */
+	struct mem m;
+	struct tb_file fm;
+#define REFUSE2(src, kind, prep, text) do { m = copy_mem(src); prep; fm = memfile(&m); \
+	CHECK(tb_image_open(&r, &fm, kind, tb_layout_4m.active, 0) == 0); \
+	CHECKF(!r.ok && r.why && strstr(r.why, text), "%s", r.why ? r.why : "accepted"); free(m.p); } while (0)
+	/* an RP2040 app on the RP2350, as a UF2 and as a .bin */
+	CHECK(tb_image_open(&r, &fj, TB_KIND_UF2, tb_layout_4m.active, 0) == 0 && !r.ok && strstr(r.why, "built for the RP2040"));
+	struct mem jb = uf2_to_bin(j);
+	REFUSE2(jb, TB_KIND_BIN, (void)0, "built for the RP2040");
+	free(jb.p);
+	/* RISC-V: by its UF2 family, by its boot block */
+	REFUSE2(u, TB_KIND_UF2, for (uint32_t i = 512; i < m.n; i += 512) put32(m.p + i + 28, TB_UF2_FAMILY_RP2350_RISCV), "RISC-V");
+	uint32_t blk = 0;
+	for (uint32_t i = 0; i < 4096; i += 4) if (le32(b.p + i) == 0xFFFFDED3u) { blk = i; break; }
+	CHECK(blk && b.p[blk + 4] == 0x42);
+	REFUSE2(b, TB_KIND_BIN, m.p[blk + 7] = (uint8_t)((m.p[blk + 7] & ~7) | 1), "RISC-V");
+	REFUSE2(b, TB_KIND_BIN, m.p[blk + 7] &= (uint8_t)~0x70, "built for the RP2040");     /* chip: RP2040 */
+	REFUSE2(b, TB_KIND_BIN, m.p[blk + 6] = (uint8_t)((m.p[blk + 6] & ~0xF) | 2), "not an executable");
+	REFUSE2(b, TB_KIND_BIN, put32(m.p + blk, 0), "no RP2350 boot block");
+	REFUSE2(b, TB_KIND_BIN, put32(m.p, 0x30000000u), "no start-up table");
+	/* an RP2350 app on the RP2040 */
+	tb_chip = TB_CHIP_RP2040;
+	CHECK(tb_image_open(&r, &fu, TB_KIND_UF2, tb_layout_4m.active, 0) == 0 && !r.ok && strstr(r.why, "built for the RP2350"));
+	CHECK(tb_image_open(&r, &fb, TB_KIND_BIN, tb_layout_4m.active, 0) == 0 && !r.ok && strstr(r.why, "built for the RP2350"));
+	free(u.p); free(b.p); free(j.p);
+}
+
+/* the boot ROM's choice, as it makes it (its varm_flash_boot.c): from the
+ * first block in the first 4 KB, round the loop; the last IMAGE_DEF wins.
+ * Returns its offset (or -1: no valid loop), its VECTOR_TABLE item in *vt
+ * (0: none). */
+static int64_t rom_choice(const uint8_t *img, uint32_t n, uint32_t *vt) {
+	uint32_t first = 0xFFFFFFFFu;
+	for (uint32_t i = 0; i + 4 <= 4096 && i + 4 <= n; i += 4)
+		if (le32(img + i) == 0xFFFFDED3u) { first = i; break; }
+	if (first == 0xFFFFFFFFu) return -1;
+	int64_t best = -1;
+	uint32_t off = first;
+	for (int k = 0; k < 256; k++) {
+		if (off + 16 > n || le32(img + off) != 0xFFFFDED3u) return -1;
+		uint32_t at = off + 4, v = 0;
+		int is_def = img[at] == 0x42 && img[at + 1] == 1;
+		while (img[at] != 0xFF) {
+			uint32_t sz = (img[at] & 0x80) ? (uint32_t)(img[at + 1] | img[at + 2] << 8) : img[at + 1];
+			if (!sz || at + 4 * sz > n) return -1;
+			if (img[at] == 0x03 && sz == 2) v = le32(img + at + 4);
+			at += 4 * sz;
+		}
+		uint32_t size = (uint32_t)(img[at + 1] | img[at + 2] << 8);
+		if (size != (at - off) / 4 - 1 || le32(img + at + 8) != 0xAB123579u) return -1;
+		if (is_def) { best = off; *vt = v; }
+		int32_t rel = (int32_t)le32(img + at + 4);
+		if (off + (uint32_t)rel == first) return best;
+		if (!rel && k) return -1;
+		off += (uint32_t)rel;
+	}
+	return -1;
+}
+
+static void test_rp2350_loop(void) {
+	struct mem u = load("apps/blink_pico2.uf2");
+	struct mem b = uf2_family_bin(u, TB_UF2_FAMILY_RP2350_ARM_S);
+	struct tb_file fb = memfile(&b);
+	struct tb_image im;
+	struct tb_rp2350_loop lp;
+	uint32_t vt = 0;
+	tb_chip = TB_CHIP_RP2350;
+	CHECK(tb_image_open(&im, &fb, TB_KIND_BIN, tb_layout_4m.active, 0) == 0 && im.ok);
+	/* the SDK's loop: its IMAGE_DEF near the start, an end block at the end */
+	CHECK(tb_rp2350_loop(&im, &lp) == NULL);
+	CHECK(lp.blocks == 2 && lp.first == 0x138 && lp.last == 0x1790 && lp.link == lp.last + 12);  /* the end block (the UF2 pads to 256) */
+	const uint32_t end_block = lp.last;
+	CHECK(lp.block == ((b.n + 3) & ~3u) && im.span == lp.block + TB_RP2350_BLOCK_SIZE);
+	/* as built, the boot ROM runs the app's own IMAGE_DEF */
+	CHECK(rom_choice(b.p, b.n, &vt) == 0x138 && vt == 0);
+
+	/* patched as Toolbelt writes it: the ROM enters Toolbelt's entry table */
+	uint32_t entry = TB_XIP_BASE + TB_RP2350_ENTRY_OFF(4u << 20), link;
+	uint32_t n = lp.block + TB_RP2350_BLOCK_SIZE;
+	uint8_t *p = malloc(n);
+	memset(p, 0xFF, n);
+	memcpy(p, b.p, b.n);
+	tb_rp2350_block(&lp, entry, p + lp.block, &link);
+	put32(p + lp.link, link);
+	CHECK(rom_choice(p, n, &vt) == (int64_t)lp.block && vt == entry && entry == 0x103E0000u);
+	/* the app's code itself unchanged: only its last block's link */
+	int diff = 0;
+	for (uint32_t i = 0; i < b.n; i++) diff += p[i] != b.p[i];
+	CHECK(diff >= 1 && diff <= 4 && memcmp(p, b.p, lp.link) == 0);
+
+	/* a loop of one block (as the SDK makes without the end block) */
+	struct mem one = copy_mem(b);
+	put32(one.p + 0x138 + 12, 0);        /* its link: to itself */
+	struct tb_file fo = memfile(&one);
+	CHECK(tb_image_open(&im, &fo, TB_KIND_BIN, tb_layout_4m.active, 0) == 0 && im.ok);
+	CHECK(tb_rp2350_loop(&im, &lp) == NULL && lp.blocks == 1 && lp.last == 0x138 && lp.link == 0x138 + 12);
+	n = lp.block + TB_RP2350_BLOCK_SIZE;
+	p = realloc(p, n);
+	memset(p, 0xFF, n);
+	memcpy(p, one.p, one.n);
+	tb_rp2350_block(&lp, entry, p + lp.block, &link);
+	put32(p + lp.link, link);
+	CHECK(rom_choice(p, n, &vt) == (int64_t)lp.block && vt == entry);
+	free(one.p);
+
+	/* the stub alone in sector 0: a loop of one, entering Toolbelt */
+	uint8_t s0[4096];
+	memset(s0, 0xFF, sizeof s0);
+	tb_rp2350_stub(entry, s0);
+	CHECK(rom_choice(s0, sizeof s0, &vt) == 0 && vt == entry);
+
+	/* what Toolbelt cannot start this way */
+	struct mem m;
+	struct tb_file fm;
+	struct tb_image r;
+#define REFUSE3(prep, text) do { m = copy_mem(b); prep; fm = memfile(&m); \
+	CHECK(tb_image_open(&r, &fm, TB_KIND_BIN, tb_layout_4m.active, 0) == 0); \
+	CHECKF(!r.ok && r.why && strstr(r.why, text), "%s", r.why ? r.why : "accepted"); free(m.p); } while (0)
+	REFUSE3(m.p[0x138 + 7] |= 0x80, "try before you buy");
+	REFUSE3(m.p[end_block + 4] = 0x47, "hashed or signed");          /* the end block's item: a HASH_DEF */
+	REFUSE3(m.p[end_block + 4] = 0x09, "hashed or signed");
+	REFUSE3(m.p[end_block + 4] = 0x06, "load map");
+	REFUSE3(m.p[end_block + 4] = 0x0A, "partition table");
+	REFUSE3(m.p[end_block + 4] = 0x03, "starts somewhere other");
+	REFUSE3(put32(m.p + 0x138 + 12, 8), "lead nowhere");            /* a link to no block */
+	REFUSE3(put32(m.p + 0x138 + 12, 0x100000), "do not form a loop");  /* beyond the image */
+	REFUSE3(put32(m.p + 0x138 + 12, b.n - 0x138 - 8), "outside the image");     /* a block too close to the end */
+	REFUSE3(m.p[0x138 + 9] = 5, "malformed");                        /* LAST's size wrong */
+	/* data right after the code: Toolbelt's block needs room before it */
+	tb_chip = TB_CHIP_RP2350;
+	{
+		uint32_t code_end = (b.n + TB_SECTOR - 1) & ~(TB_SECTOR - 1);
+		struct tb_area right = { code_end, 0x1000 };
+		CHECK(tb_image_open(&r, &fb, TB_KIND_BIN, tb_layout_4m.active, &right) == 0 && r.ok);
+		/* an image that ends 8 bytes before its sector does: the block spills over */
+		struct mem big = { malloc(code_end - 8), code_end - 8 };
+		memset(big.p, 0, big.n);
+		memcpy(big.p, b.p, b.n);
+		/* move the end block to the new end */
+		struct tb_rp2350_loop l2;
+		CHECK(tb_image_open(&r, &fb, TB_KIND_BIN, tb_layout_4m.active, 0) == 0 && tb_rp2350_loop(&r, &l2) == NULL);
+		uint32_t newlast = big.n - 20;
+		memcpy(big.p + newlast, b.p + l2.last, 20);
+		memset(big.p + l2.last, 0, 20);
+		put32(big.p + 0x138 + 12, newlast - 0x138);
+		put32(big.p + newlast + 12, (uint32_t)(0x138 - (int32_t)newlast));
+		struct tb_file fbig = memfile(&big);
+		CHECK(tb_image_open(&r, &fbig, TB_KIND_BIN, tb_layout_4m.active, 0) == 0 && r.ok && r.span > code_end);
+		CHECK(tb_image_open(&r, &fbig, TB_KIND_BIN, tb_layout_4m.active, &right) == 0 && !r.ok && strstr(r.why, "no room for Toolbelt's boot block"));
+		free(big.p);
+	}
+	free(p); free(u.p); free(b.p);
+	tb_chip = TB_CHIP_RP2040;
+}
+
 static void test_copy(void) {
 	struct simflash sf;
 	struct tb_flash fl;
@@ -212,11 +419,12 @@ static void test_copy(void) {
 	struct mem u = load(FW "dirtyJtag.uf2"), b = uf2_to_bin(u);
 	uint8_t boot2[256], sec[8192];
 	make_boot2(&u, tb_layout_4m.tb_off, boot2);
+	const struct tb_hook hook = { boot2, 0 };
 	struct tb_file f = memfile(&u);
 	struct tb_image im;
 	tb_image_open(&im, &f, TB_KIND_UF2, tb_layout_4m.active, 0);
 	struct tb_copied c;
-	CHECK(tb_copy(&im, &fl, boot2, sec, &c) == 0);
+	CHECK(tb_copy(&im, &fl, &hook, sec, &c) == 0);
 	CHECK(sf.violations == 0);
 	CHECK(!memcmp(sf.mem, boot2, 256));
 	CHECK(!memcmp(sf.mem + 256, b.p + 256, b.n - 256));
@@ -245,7 +453,7 @@ static void test_copy(void) {
 	struct tb_image is;
 	tb_image_open(&is, &fs, TB_KIND_UF2, tb_layout_4m.active, 0);
 	struct tb_copied c2;
-	CHECK(tb_copy(&is, &fl, boot2, sec, &c2) == 0 && sf.violations == 0);
+	CHECK(tb_copy(&is, &fl, &hook, sec, &c2) == 0 && sf.violations == 0);
 	CHECK(c2.crc == c.crc && c2.end == c.end && !memcmp(sf.mem, first, 4096));
 
 	/* a .bin: the same */
@@ -253,17 +461,88 @@ static void test_copy(void) {
 	struct tb_image ib;
 	tb_image_open(&ib, &fb, TB_KIND_BIN, tb_layout_4m.active, 0);
 	struct tb_copied c3;
-	CHECK(tb_copy(&ib, &fl, boot2, sec, &c3) == 0 && c3.crc == c.crc);
+	CHECK(tb_copy(&ib, &fl, &hook, sec, &c3) == 0 && c3.crc == c.crc);
 
 	/* a flash failure halfway: an error, never a half-written success */
 	sf.fail_after = 5;
 	struct tb_copied c4;
-	CHECK(tb_copy(&im, &fl, boot2, sec, &c4) == -1);
+	CHECK(tb_copy(&im, &fl, &hook, sec, &c4) == -1);
 	sf.fail_after = 0;
 	free(u.p); free(b.p); free(s.p); free(sf.mem); free(sf.erases);
 }
 
 /* ---- the drive's block layer ------------------------------------------------ */
+
+/* copying an RP2350 app: as built, plus Toolbelt's block; a power cut at
+ * any point after the first sector-0 write still boots into Toolbelt */
+static void test_copy_rp2350(void) {
+	struct simflash sf;
+	struct tb_flash fl;
+	simflash_init(&sf, &fl, 4u << 20);
+	struct mem u = load("apps/blink_pico2.uf2");
+	struct mem b = uf2_family_bin(u, TB_UF2_FAMILY_RP2350_ARM_S);
+	uint8_t sec[8192];
+	const uint32_t entry = TB_XIP_BASE + TB_RP2350_ENTRY_OFF(4u << 20);
+	const struct tb_hook hook = { NULL, entry };
+	struct tb_file f = memfile(&u);
+	struct tb_image im;
+	struct tb_rp2350_loop lp;
+	struct tb_copied c;
+	uint32_t vt = 0;
+	tb_chip = TB_CHIP_RP2350;
+	CHECK(tb_image_open(&im, &f, TB_KIND_UF2, tb_layout_4m.active, 0) == 0 && im.ok);
+	CHECK(tb_rp2350_loop(&im, &lp) == NULL);
+	for (uint32_t i = 0; i < (1u << 20); i++) sf.mem[i] = (uint8_t)(i * 7 + 3);   /* the last app */
+	CHECK(tb_copy(&im, &fl, &hook, sec, &c) == 0 && sf.violations == 0);
+	/* the app as built but for its last block's link; then Toolbelt's block; then erased */
+	CHECK(!memcmp(sf.mem, b.p, lp.link) && !memcmp(sf.mem + lp.link + 4, b.p + lp.link + 4, b.n - lp.link - 4));
+	CHECK(c.end == ((im.span + 4095) & ~4095u) && c.crc == tb_crc32(0, sf.mem, c.end));
+	for (uint32_t i = im.span; i < c.end; i++) if (sf.mem[i] != 0xFF) { CHECK(0); break; }
+	CHECK(rom_choice(sf.mem, c.end, &vt) == (int64_t)lp.block && vt == entry);
+	/* sector 0 twice (Toolbelt's stub first), the rest once */
+	CHECK(sf.erases[0] == 2 && sf.erases[1] == 1);
+	uint8_t good[8192];
+	memcpy(good, sf.mem, c.end);
+
+	/* a power cut at every erase or write of a copy over that app */
+	struct mem other = copy_mem(u);
+	for (uint32_t i = 0; i < other.n; i += 512)        /* another app: its code changed a little */
+		if (le32(other.p + i + 12) == TB_XIP_BASE + 0x1000) other.p[i + 32 + 100] ^= 0x55;
+	struct tb_file fo = memfile(&other);
+	struct tb_image io;
+	CHECK(tb_image_open(&io, &fo, TB_KIND_UF2, tb_layout_4m.active, 0) == 0 && io.ok);
+	/* the cut at the k-th operation: the ROM must enter Toolbelt, except
+	 * while sector 0 itself is being written (Toolbelt's stub at the start,
+	 * the app's first sector at the end: one erase and one write each) */
+	int ops = 0, fails[40], nf = 0;
+	for (int k = 1; k < 40; k++) {
+		memcpy(sf.mem, good, c.end);
+		sf.fail_after = k;
+		struct tb_copied c2;
+		int r = tb_copy(&io, &fl, &hook, sec, &c2);
+		sf.fail_after = 0;
+		if (r == 0) { ops = k - 1; break; }
+		if (!(rom_choice(sf.mem, c.end, &vt) >= 0 && vt == entry)) fails[nf++] = k;
+	}
+	/* the last sector-0 write: its erase and as many page writes as it has */
+	int s0_ops = 1;
+	for (uint32_t pg = 0; pg < 4096; pg += 256) {
+		int blank = 1;
+		for (uint32_t i = 0; i < 256; i++) blank &= sf.mem[pg + i] == 0xFF;
+		s0_ops += !blank;
+	}
+	int ok = ops > 4;
+	for (int i = 0; i < nf; i++) ok &= fails[i] <= 2 || fails[i] > ops - s0_ops;
+	CHECKF(ok && nf <= 2 + s0_ops, "%d operations, %d cut points without a boot", ops, nf);
+	CHECK(rom_choice(sf.mem, c.end, &vt) == (int64_t)lp.block && vt == entry);
+
+	/* the RP2040's hook on an RP2350 image is not what Toolbelt does: the
+	 * firmware passes the right one; the stub alone in an erased flash */
+	memset(sf.mem, 0xFF, 1u << 20);
+	free(other.p); free(u.p); free(b.p);
+	free(sf.mem); free(sf.erases);
+	tb_chip = TB_CHIP_RP2040;
+}
 
 static void test_disk(void) {
 	struct simflash sf;
@@ -807,11 +1086,12 @@ static void test_sys(const struct tb_layout *lay) {
 	struct mem dj = load(FW "dirtyJtag.uf2"), mu = load(FW "musli.uf2"), mp = load(FW "micropython.uf2");
 	uint8_t boot2[256];
 	make_boot2(&dj, lay->tb_off, boot2);
+	const struct tb_hook hook = { boot2, 0 };
 
 	uint8_t cap = 0;
 	while ((1u << cap) < lay->flash) cap++;
 	sys.jedec = 0xEF4000u | cap;
-	CHECK(tb_sys_init(&sys, lay, &fl, boot2) == 0);
+	CHECK(tb_sys_init(&sys, lay, &fl, &hook) == 0);
 	CHECK(sys.formatted && sys.cfg.timeout_s == 8);
 	CHECK(sys.fs.fs_type == FS_FAT12 && sys.fs.csize == 8 && sys.fs.database % 8 == 0);
 	CHECK(sys.fs.volbase == 0);    /* no partition table */
@@ -938,14 +1218,14 @@ static void test_sys(const struct tb_layout *lay) {
 	CHECK(tb_sys_write_info(&sys) == 0 && sf.total_erases == 0);       /* unchanged: not rewritten */
 
 	/* a restart: the drive is mounted, not made again; the state is kept */
-	CHECK(tb_sys_init(&sys, lay, &fl, boot2) == 0 && !sys.formatted && sys.state_ok);
+	CHECK(tb_sys_init(&sys, lay, &fl, &hook) == 0 && !sys.formatted && sys.state_ok);
 	tb_sys_scan(&sys);
 	CHECK(sys.napps == want && sys.deflt == find(&sys, "musli.uf2"));
 	/* CONFIG.TXT changed: its default wins over the menu's */
 	struct mem cfg = { (uint8_t *)"default = dirtyJtag.uf2\r\ntimeout = 0\r\n", 39 };
 	put_file("CONFIG.TXT", &cfg);
 	tb_disk_flush(&sys.disk);
-	CHECK(tb_sys_init(&sys, lay, &fl, boot2) == 0 && (sys.st.flags & TB_STATE_TIMEOUT0));
+	CHECK(tb_sys_init(&sys, lay, &fl, &hook) == 0 && (sys.st.flags & TB_STATE_TIMEOUT0));
 	tb_sys_scan(&sys);
 	CHECK(sys.deflt == find(&sys, "dirtyJtag.uf2"));
 	CHECK(sf.violations == 0);
@@ -984,7 +1264,10 @@ int main(void) {
 	test_crc();
 	printf("images:\n");
 	test_images();
+	test_images_rp2350();
+	test_rp2350_loop();
 	test_copy();
+	test_copy_rp2350();
 	test_disk();
 	test_state_config_boot();
 	test_menu();

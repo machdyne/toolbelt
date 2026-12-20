@@ -5,7 +5,7 @@ CC ?= cc
 CFLAGS = -std=c99 -O1 -g -Wall -Wextra -Werror -Wno-format-truncation -I../src -I../fatfs -I../lib/tbui
 FATFS_CFLAGS = -std=c99 -O1 -g -w -I../src -I../fatfs -I../lib/tbui
 
-CORE = ../src/tb_crc.c ../src/tb_image.c ../src/tb_copy.c ../src/tb_disk.c ../src/tb_state.c \
+CORE = ../src/tb_crc.c ../src/tb_image.c ../src/tb_rp2350.c ../src/tb_copy.c ../src/tb_disk.c ../src/tb_state.c \
        ../src/tb_config.c ../src/tb_menu.c ../src/tb_menu_vt.c ../lib/tbui/tbui.c ../src/tb_boot.c ../src/tb_sys.c ../src/diskio.c
 
 all: test

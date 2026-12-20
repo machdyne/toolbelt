@@ -32,8 +32,9 @@ int main(int argc, char **argv) {
 	struct simflash sf;
 	struct tb_flash fl;
 	simflash_init(&sf, &fl, lay->flash);
-	static const uint8_t boot2[256];
-	if (tb_sys_init(&sys, lay, &fl, boot2)) { fprintf(stderr, "init: %s\n", sys.err); return 1; }
+	static const uint8_t boot2[256];        /* not used: mkimage copies no app */
+	static const struct tb_hook hook = { boot2, 0 };
+	if (tb_sys_init(&sys, lay, &fl, &hook)) { fprintf(stderr, "init: %s\n", sys.err); return 1; }
 	for (int i = 3; i < argc; i++) {
 		char *eq = strchr(argv[i], '=');
 		if (!eq) { fprintf(stderr, "%s: DEST=FILE\n", argv[i]); return 2; }

@@ -1,15 +1,18 @@
 /*
  * Toolbelt: the early entry (docs/design.md, "Starting").
  *
- * Toolbelt's flash set-up code (boot2/) jumps here, through the entry table
- * below, before the C runtime has run: no initialised data, no zeroed
- * BSS, the clocks as the boot ROM left them. That is the point: if the app
- * in the active area is to start straight away, it must find the chip
- * exactly as its own set-up code would have left it. So this file uses
- * nothing but registers, the stack, and code and constants in flash.
+ * The chip enters here, through the entry table below, before the C
+ * runtime has run: on the RP2040 from Toolbelt's flash set-up code
+ * (boot2/), on the RP2350 from the boot ROM, through the boot block
+ * Toolbelt adds to each app (src/tb_rp2350.h). No initialised data, no
+ * zeroed BSS, the clocks as the boot ROM left them. That is the point: if
+ * the app in the active area is to start straight away, it must find the
+ * chip exactly as it would have without Toolbelt. So this file uses nothing
+ * but registers, the stack, and code and constants in flash.
  *
- * Then either into the app (through its vector table at 0x10000100, as the
- * Pico SDK's set-up code does), or into Toolbelt's own C runtime (through
+ * Then either into the app (through its vector table: at 0x10000100 on the
+ * RP2040, as the Pico SDK's set-up code does; at 0x10000000 on the RP2350,
+ * as the boot ROM does), or into Toolbelt's own C runtime (through
  * Toolbelt's vector table) and the menu.
  */
 
@@ -43,9 +46,20 @@ void tb_double_reset_clear(void) { dr_mark[0] = dr_mark[1] = 0; }
 static void __attribute__((noreturn)) enter(uint32_t table) {
 	const uint32_t *t = (const uint32_t *)table;
 	scb_hw->vtor = table;
+#if PICO_RP2350
+	/* as the boot ROM enters an image: no stack limit */
+	__asm volatile ("msr msplim, %0" : : "r" (0) : "memory");
+#endif
 	__asm volatile ("msr msp, %0\n\tbx %1" : : "r" (t[0]), "r" (t[1]) : "memory");
 	__builtin_unreachable();
 }
+
+/* the app's vector table: after its boot2 (RP2040), at its start (RP2350) */
+#if PICO_RP2350
+#define APP_VECTORS XIP_BASE
+#else
+#define APP_VECTORS (XIP_BASE + 0x100)
+#endif
 
 void tb_early(void) {
 	const struct tb_state *st = (const struct tb_state *)(XIP_BASE + TB_LAYOUT.state_off);
@@ -65,7 +79,7 @@ void tb_early(void) {
 		tb_double_reset_arm();
 		for (volatile uint32_t i = 0; i < 400000; i++) ;
 		tb_double_reset_clear();
-		enter(XIP_BASE + 0x100);
+		enter(APP_VECTORS);
 	}
 	tb_early_boot = (uint32_t)b;
 	enter((uint32_t)__vectors);
